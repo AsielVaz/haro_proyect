@@ -159,8 +159,11 @@ if (!$medios) {
       width: 100%; height: 100%; object-fit: contain;
       display: block; user-select: none; background: var(--ink);
     }
-    .gallery-slide video { cursor: auto; }
-    .gallery-slide video[hidden] { display: none; }
+    .video-toggle {
+      width: 100%; height: 100%; padding: 0; border: 0;
+      background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    }
+    .video-toggle[hidden] { display: none; }
     .video-error {
       position: absolute; inset: 0; display: grid; place-content: center; gap: 8px;
       text-align: center; color: #fff; background: var(--ink); cursor: auto; padding: 0 60px;
@@ -441,7 +444,9 @@ if (!$medios) {
           $url = htmlspecialchars($medio->url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>
           <div class="gallery-slide" <?php if ($i !== 0) echo 'inert'; ?>>
             <?php if ($medio->esVideo()): ?>
-              <video src="<?php echo $url; ?>" controls muted loop playsinline preload="<?php echo $i === 0 ? 'metadata' : 'none'; ?>" aria-label="Video del vehículo <?php echo $i + 1; ?>"></video>
+              <button type="button" class="video-toggle" aria-label="Reproducir video del vehículo <?php echo $i + 1; ?>" aria-pressed="false">
+                <video src="<?php echo $url; ?>" muted loop playsinline preload="<?php echo $i === 0 ? 'metadata' : 'none'; ?>" aria-hidden="true"></video>
+              </button>
               <div class="video-error" role="status" hidden>
                 No se pudo reproducir el video.
                 <a href="<?php echo $url; ?>" download>Descargar video</a>
@@ -560,10 +565,18 @@ if (!$medios) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let current = 0;
 
-  track.querySelectorAll('video').forEach(video => {
+  track.querySelectorAll('.video-toggle').forEach(toggle => {
+    const video = toggle.querySelector('video');
+    toggle.addEventListener('click', () => {
+      if (video.paused) playVideo(video);
+      else video.pause();
+    });
+    video.addEventListener('play', () => toggle.setAttribute('aria-pressed', 'true'));
+    video.addEventListener('pause', () => toggle.setAttribute('aria-pressed', 'false'));
+
     function showError() {
-      video.hidden = true;
-      video.nextElementSibling.hidden = false;
+      toggle.hidden = true;
+      toggle.nextElementSibling.hidden = false;
     }
     video.addEventListener('error', showError);
     if (video.error) showError();
@@ -571,7 +584,7 @@ if (!$medios) {
 
   function playVideo(video) {
     if (!video || video.error) return;
-    // Si el navegador bloquea el inicio automático, quedan disponibles los controles.
+    // Si el navegador bloquea el inicio automático, se puede tocar el video para reproducirlo.
     video.play().catch(() => {});
   }
 
@@ -602,10 +615,10 @@ if (!$medios) {
   document.getElementById('gNext')?.addEventListener('click', () => setSlide(current + 1));
   thumbs.forEach((thumb, i) => thumb.addEventListener('click', () => setSlide(i, true)));
 
-  // Los gestos sobre el reproductor pertenecen a sus controles.
+  // El toque pausa el video y el deslizamiento cambia de diapositiva.
   let touchX = null;
   main.addEventListener('touchstart', event => {
-    touchX = event.target.closest('video, button, a') ? null : event.changedTouches[0].clientX;
+    touchX = event.target.closest('.g-arrow, .g-zoom-hint, a') ? null : event.changedTouches[0].clientX;
   }, { passive: true });
   main.addEventListener('touchend', event => {
     if (touchX === null) return;
@@ -643,7 +656,6 @@ if (!$medios) {
     zoom.focus({ preventScroll: true });
   });
   lightbox.addEventListener('keydown', event => {
-    if (event.target.matches('video')) return;
     if (event.key === 'ArrowLeft') setSlide(current - 1);
     if (event.key === 'ArrowRight') setSlide(current + 1);
   });
