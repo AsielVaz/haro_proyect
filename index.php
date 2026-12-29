@@ -26,13 +26,6 @@ if (!isset($marcas[$marca])) {
 }
 $inventario = $marca ? array_filter($autos, fn($auto) => (int) $auto->marca->id === $marca) : $autos;
 $enlaceInventario = 'inventory-list.php' . ($marca ? '?marca=' . $marca : '');
-$enlaces = [
-    'index.php' => 'Inicio',
-    'inventory-list.php' => 'Inventario',
-    'about.php' => 'Nosotros',
-    'contacts.php' => 'Contacto',
-    'car-hunter.php' => 'Car Hunter',
-];
 
 function homeText($value): string
 {
@@ -50,29 +43,12 @@ function homeText($value): string
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&amp;family=DM+Sans:wght@400;500;600;700&amp;display=swap">
-  <link rel="stylesheet" href="assets/css/home.css">
-  <script defer src="assets/js/home.js"></script>
+  <link rel="stylesheet" href="assets/css/home.css?v=2">
+  <script defer src="assets/js/home.js?v=2"></script>
 </head>
 <body id="inicio">
-<?php require 'template/home-icons.php'; ?>
 <a class="skip" href="#inventario">Saltar al inventario</a>
-<header class="site-header">
-  <div class="wrap header-row">
-    <a class="logo" href="index.php"><img src="assets/media/general/logo.png" width="828" height="518" alt="Haro Seminuevos"></a>
-    <a class="whatsapp" href="https://api.whatsapp.com/send?phone=523338082913" target="_blank" rel="noopener">
-      <?php homeIcon('whatsapp'); ?> WhatsApp
-    </a>
-    <button class="icon-button menu-toggle" type="button" aria-expanded="false" aria-controls="menu" aria-label="Menú principal">
-      <?php homeIcon('menu'); homeIcon('close'); ?>
-    </button>
-    <nav id="menu" aria-label="Principal">
-      <?php foreach ($enlaces as $url => $texto): ?>
-        <a href="<?= $url ?>"<?= $url === 'index.php' ? ' aria-current="page"' : '' ?>><?= $texto ?></a>
-      <?php endforeach; ?>
-      <a class="newsletter-link" href="#boletin"><?php homeIcon('mail'); ?> Boletín</a>
-    </nav>
-  </div>
-</header>
+<?php require 'template/header.php'; ?>
 
 <main>
   <section class="hero" aria-labelledby="titulo">
@@ -213,7 +189,7 @@ function homeText($value): string
       </section>
       <nav aria-label="Pie de página">
         <h2>Haro Seminuevos</h2>
-        <?php foreach ($enlaces as $url => $texto): ?>
+        <?php foreach ($haroEnlaces as $url => $texto): ?>
           <a href="<?= $url ?>"><?= $texto ?></a>
         <?php endforeach; ?>
       </nav>

@@ -1,22 +1,4 @@
 (() => {
-  const toggle = document.querySelector('.menu-toggle');
-  const header = toggle.closest('header');
-  const isOpen = () => toggle.getAttribute('aria-expanded') === 'true';
-  const closeMenu = () => toggle.setAttribute('aria-expanded', 'false');
-  toggle.addEventListener('click', () => toggle.setAttribute('aria-expanded', String(!isOpen())));
-  document.addEventListener('click', event => {
-    if (!header.contains(event.target) || event.target.closest('a')) closeMenu();
-  });
-  document.addEventListener('focusin', event => {
-    if (!header.contains(event.target)) closeMenu();
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && isOpen()) {
-      closeMenu();
-      toggle.focus();
-    }
-  });
-
   const modes = document.querySelectorAll('.modes button');
   modes.forEach(button => {
     button.addEventListener('click', () => {
@@ -82,6 +64,16 @@
     photo.addEventListener('error', removePhoto, { once: true });
     if (photo.complete && !photo.naturalWidth) removePhoto();
   });
+
+  // Al filtrar por marca, la foto destacada puede cambiar de alto después del salto al inventario.
+  const featuredPhoto = document.querySelector('.feature:not([hidden]) img');
+  if (location.hash === '#inventario' && featuredPhoto && !featuredPhoto.complete) {
+    const alignInventory = () => {
+      if (location.hash === '#inventario') document.getElementById('inventario').scrollIntoView();
+    };
+    featuredPhoto.addEventListener('load', alignInventory, { once: true });
+    featuredPhoto.addEventListener('error', alignInventory, { once: true });
+  }
 
   const controls = document.querySelector('.slide-controls');
   if (controls) {

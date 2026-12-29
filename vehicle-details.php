@@ -268,7 +268,8 @@ if (!$medios) {
     .vd-content { padding: 36px 0 80px; }
     .vd-content-grid {
       display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+      overflow-wrap: anywhere;
       gap: 30px;
       align-items: start;
     }
@@ -315,11 +316,11 @@ if (!$medios) {
     .vd-desc-text { font-size: .92rem; line-height: 1.78; color: var(--text-lt); margin-bottom: 20px; }
     .vd-highlights { list-style: none; display: flex; flex-direction: column; gap: 10px; }
     .vd-highlights li {
-      display: flex; align-items: flex-start; gap: 12px;
+      position: relative; padding-left: 30px;
       font-size: .9rem; color: var(--text-lt); line-height: 1.5;
     }
     .vd-highlights li::before {
-      content: ''; flex: 0 0 18px; height: 18px; margin-top: 2px;
+      content: ''; position: absolute; left: 0; top: 2px; width: 18px; height: 18px;
       border-radius: 50%; background: var(--accent);
       background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 12 12' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M2 6l3 3 5-5' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
       background-size: 70%; background-position: center; background-repeat: no-repeat;
