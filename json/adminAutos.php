@@ -151,7 +151,7 @@ class AdministradorAutos extends conector
   {
 
     $arrelgoImagenes = array();
-    $sql = "SELECT * FROM imagen WHERE id_auto = $id";
+    $sql = "SELECT * FROM imagen WHERE id_auto = $id AND LOWER(url) NOT REGEXP '[.](mp4|webm)([?#]|$)'";
 
     $result = $this->ejecutar($sql);
     while ($row = $result->fetch_assoc()) {
@@ -169,7 +169,7 @@ class AdministradorAutos extends conector
   {
 
     $arrelgoImagenes = array();
-    $sql = "SELECT * FROM imagen WHERE id_auto = $id";
+    $sql = "SELECT * FROM imagen WHERE id_auto = $id AND LOWER(url) NOT REGEXP '[.](mp4|webm)([?#]|$)'";
 
     $result = $this->ejecutar($sql);
     while ($row = $result->fetch_assoc()) {
@@ -184,7 +184,7 @@ class AdministradorAutos extends conector
   {
 
     $arrelgoImagenes = array();
-    $sql = "SELECT * FROM imagen;";
+    $sql = "SELECT * FROM imagen WHERE LOWER(url) NOT REGEXP '[.](mp4|webm)([?#]|$)'";
 
     $result = $this->ejecutar($sql);
     while ($row = $result->fetch_assoc()) {
@@ -216,7 +216,7 @@ class AdministradorAutos extends conector
   function eliminarAuto($id)
   {
     $auto = $this->dameAuto($id);
-    if (!$auto->imagen) {
+    if (!$auto->imagen && isset($auto->imagenes[0])) {
       $this->asignarPortada($auto->imagenes[0]->id, $id);
       for ($i = 1; $i < count($auto->imagenes); $i++) {
         $this->eliminarImagen($auto->imagenes[$i]->id);
@@ -330,7 +330,7 @@ class AdministradorAutos extends conector
       $auto->price = $row['precio'];
 
       if (!strlen($row['imagen'])) {
-        $auto->image = "https://seminuevosharo.mx" . $imagenes[0]->url;
+        $auto->image = "https://seminuevosharo.mx" . ($imagenes[0]->url ?? '/assets/media/content/b-goods/main-slider/main/1.jpg');
       }
       $arregloAutos[] = $auto;
     }
@@ -363,7 +363,7 @@ class AdministradorAutos extends conector
       $auto->price = $row['precio'];
 
       if (!strlen($row['imagen'])) {
-        $auto->image = "https://seminuevosharo.mx" . $imagenes[0]->url;
+        $auto->image = "https://seminuevosharo.mx" . ($imagenes[0]->url ?? '/assets/media/content/b-goods/main-slider/main/1.jpg');
       }
       $arregloAutos[] = $auto;
     }
@@ -421,7 +421,7 @@ class AdministradorAutos extends conector
       $auto->price = $row['precio'];
 
       if (!strlen($row['imagen'])) {
-        $auto->image = "https://seminuevosharo.mx" . $imagenes[0]->url;
+        $auto->image = "https://seminuevosharo.mx" . ($imagenes[0]->url ?? '/assets/media/content/b-goods/main-slider/main/1.jpg');
       }
       if($auto->price == 0){
         $auto->price = "0";

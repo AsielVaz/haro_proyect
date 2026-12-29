@@ -133,6 +133,16 @@ document.querySelector('[data-password-toggle]')?.addEventListener('click', (eve
 });
 
 const upload = document.querySelector('[data-upload-input]');
+if (upload && 'IntersectionObserver' in window) {
+    const previews = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            entry.target.preload = 'metadata';
+            previews.unobserve(entry.target);
+        }
+    }, { rootMargin: '200px' });
+    document.querySelectorAll('video[preload="none"]').forEach(video => previews.observe(video));
+}
 let previewUrls = [];
 upload?.addEventListener('change', () => {
     const preview = document.querySelector('[data-upload-preview]');
@@ -141,17 +151,43 @@ upload?.addEventListener('change', () => {
     previewUrls = [];
     preview.replaceChildren();
     const files = [...upload.files];
-    status.textContent = files.length ? files.length + ' fotografía(s) seleccionada(s). ' + (files.length > 12 ? 'Vista previa de las primeras 12.' : 'Listas para subir.') : '';
-    files.slice(0, 12).filter(file => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type)).forEach(file => {
+    const allowed = upload.accept.split(',');
+    const isVideo = file => file.type.startsWith('video/') || (!file.type && /\.(mp4|webm)$/i.test(file.name));
+    const limit = file => Number(isVideo(file) ? upload.dataset.videoMb : upload.dataset.photoMb);
+    const oversized = files.find(file => file.size > limit(file) * 1024 * 1024);
+    let error = '';
+    if (files.length > Number(upload.dataset.maxFiles)) error = 'Puedes subir hasta ' + upload.dataset.maxFiles + ' archivos a la vez.';
+    else if (files.some(file => file.type && !allowed.includes(file.type))) error = 'Elige fotos JPG, PNG o WebP y videos MP4 o WebM.';
+    else if (oversized) error = oversized.name + ' supera el límite de ' + limit(oversized) + ' MB.';
+    upload.setCustomValidity(error);
+    status.classList.toggle('upload-error', Boolean(error));
+    status.textContent = error;
+    if (error || !files.length) return;
+    status.textContent = files.length === 1 ? '1 archivo seleccionado.' : files.length + ' archivos seleccionados.';
+    if (files.length > 12) status.textContent += ' Vista previa de los primeros 12.';
+    files.slice(0, 12).filter(file => allowed.includes(file.type)).forEach(file => {
         const url = URL.createObjectURL(file);
         previewUrls.push(url);
-        const image = document.createElement('img');
-        image.src = url;
-        image.alt = file.name;
-        preview.append(image);
+        const video = isVideo(file);
+        const media = document.createElement(video ? 'video' : 'img');
+        if (video) {
+            media.controls = true;
+            media.playsInline = true;
+            media.preload = 'metadata';
+            media.setAttribute('aria-label', file.name);
+        } else {
+            media.alt = file.name;
+        }
+        media.src = url;
+        preview.append(media);
     });
 });
-window.addEventListener('pagehide', () => previewUrls.forEach(url => URL.revokeObjectURL(url)));
+upload?.form.addEventListener('submit', () => {
+    if (upload.files.length) document.querySelector('[data-upload-status]').textContent = 'Subiendo archivos…';
+});
+window.addEventListener('pagehide', event => {
+    if (!event.persisted) previewUrls.forEach(url => URL.revokeObjectURL(url));
+});
 
 const mediaLibrary = document.querySelector('.media-library');
 if (mediaLibrary) {
@@ -159,7 +195,7 @@ if (mediaLibrary) {
     const updateGalleryCount = () => {
         const selected = mediaLibrary.querySelectorAll('input[name="gallery_images[]"]:checked').length;
         counter.hidden = false;
-        counter.textContent = selected === 1 ? '1 seleccionada' : selected + ' seleccionadas';
+        counter.textContent = selected === 1 ? '1 archivo seleccionado' : selected + ' archivos seleccionados';
         counter.classList.toggle('has-selection', selected > 0);
     };
     mediaLibrary.addEventListener('change', updateGalleryCount);
@@ -403,7 +439,7 @@ document.querySelectorAll('[data-vehicle-picker]').forEach(picker => {
         event.preventDefault();
         trigger.setAttribute('aria-invalid', 'true');
         open();
-        status.textContent = 'Selecciona un auto para asignar la fotografía.';
+        status.textContent = 'Selecciona un auto para asignar el archivo.';
     });
     document.addEventListener('pointerdown', event => {
         if (!popup.hidden && !picker.contains(event.target) && !popup.contains(event.target)) close();
@@ -424,7 +460,7 @@ if (assignmentsForm) {
     let saving = false;
     const updateAssignments = () => {
         pending = selects.filter(select => select.value).length;
-        count.textContent = pending === 1 ? '1 fotografía por guardar' : pending + ' fotografías por guardar';
+        count.textContent = pending === 1 ? '1 archivo por guardar' : pending + ' archivos por guardar';
         save.disabled = pending === 0;
         selects.forEach(select => {
             const card = select.closest('[data-assignment-card]');

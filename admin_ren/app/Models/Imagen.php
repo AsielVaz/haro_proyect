@@ -22,4 +22,9 @@ class Imagen extends Model
     {
         return $this->belongsTo(Auto::class, 'id_auto');
     }
+
+    public function isVideo(): bool
+    {
+        return (bool) preg_match('/\.(mp4|webm)(?:[?#]|$)/i', $this->url);
+    }
 }

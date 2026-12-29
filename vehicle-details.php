@@ -19,7 +19,7 @@ $admin = new AdministradorAutos();
 $adminEstats = new AdministradorEstadisticas();
 $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
 $adminEstats->insertaVisita($ip, $id);
-$auto = $admin->dameAuto($id);
+$auto = $admin->dameAuto($id, incluirVideos: true);
 
 if ($auto->id === 0) {
   http_response_code(404);
@@ -27,7 +27,13 @@ if ($auto->id === 0) {
   exit;
 }
 
-$imagenes = is_array($auto->imagenes) ? $auto->imagenes : [];
+$medios = $auto->imagenes;
+usort($medios, static fn (Imagen $a, Imagen $b) => $b->esVideo() <=> $a->esVideo());
+if (!$medios) {
+  $foto = new Imagen();
+  $foto->url = 'assets/media/content/b-goods/main-slider/main/1.jpg';
+  $medios[] = $foto;
+}
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -148,13 +154,19 @@ $imagenes = is_array($auto->imagenes) ? $auto->imagenes : [];
       transition: transform .42s cubic-bezier(.4,0,.2,1);
       will-change: transform;
     }
-    .gallery-slide { flex: 0 0 100%; height: 100%; }
-    .gallery-slide img {
-      width: 100%; height: 100%;
-      object-fit: contain; object-position: center;
-      display: block; user-select: none; pointer-events: none;
-      background: var(--ink);
+    .gallery-slide { flex: 0 0 100%; min-width: 0; height: 100%; position: relative; }
+    .gallery-slide img, .gallery-slide video {
+      width: 100%; height: 100%; object-fit: contain;
+      display: block; user-select: none; background: var(--ink);
     }
+    .gallery-slide video { cursor: auto; }
+    .gallery-slide video[hidden] { display: none; }
+    .video-error {
+      position: absolute; inset: 0; display: grid; place-content: center; gap: 8px;
+      text-align: center; color: #fff; background: var(--ink); cursor: auto; padding: 0 60px;
+    }
+    .video-error[hidden] { display: none; }
+    .video-error a { color: #fff; text-decoration: underline; }
 
     /* arrows */
     .g-arrow {
@@ -185,14 +197,13 @@ $imagenes = is_array($auto->imagenes) ? $auto->imagenes : [];
     }
     .g-zoom-hint {
       position: absolute; bottom: 14px; left: 16px;
-      background: rgba(13,15,20,.55); backdrop-filter: blur(6px);
-      color: rgba(255,255,255,.55); font-size: .7rem; letter-spacing: .05em;
-      padding: 4px 11px; border-radius: 30px;
-      border: 1px solid rgba(255,255,255,.08);
-      display: flex; align-items: center; gap: 5px;
-      pointer-events: none;
+      background: rgba(13,15,20,.78); color: white; font-size: .8rem;
+      padding: 7px 12px; border-radius: 30px; cursor: zoom-in;
+      border: 1px solid rgba(255,255,255,.2);
+      display: flex; align-items: center; gap: 6px;
     }
-    @media (hover: none) { .g-zoom-hint { display: none; } }
+    .has-video .g-counter, .has-video .g-zoom-hint { top: 12px; bottom: auto; }
+    .g-counter { pointer-events: none; }
 
     /* thumbnail strip */
     .gallery-thumbs-wrap {
@@ -209,6 +220,8 @@ $imagenes = is_array($auto->imagenes) ? $auto->imagenes : [];
     .gallery-thumbs::-webkit-scrollbar { display: none; }
     .g-thumb {
       flex: 0 0 72px; height: 50px;
+      padding: 0; background: #282d38; color: #fff;
+      display: grid; place-items: center;
       border-radius: 7px; overflow: hidden;
       cursor: pointer; flex-shrink: 0;
       border: 2px solid transparent;
@@ -220,72 +233,33 @@ $imagenes = is_array($auto->imagenes) ? $auto->imagenes : [];
     .g-thumb:hover  { opacity: .78; }
     .g-thumb img    { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 
+    .g-thumb.video { opacity: .85; }
+    .g-thumb.video.active { opacity: 1; background: var(--accent); }
+    .g-thumb svg { width: 23px; height: 23px; fill: currentColor; }
+    .vd-gallery-wrap :focus-visible, .lb-close:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; }
+
     /* ── LIGHTBOX ───────────────────────────────── */
     .lightbox-overlay {
-      position: fixed; inset: 0; z-index: 9999;
-      background: rgba(6,7,10,.97); backdrop-filter: blur(14px);
-      display: flex; align-items: center; justify-content: center;
-      opacity: 0; pointer-events: none;
-      transition: opacity .28s ease;
+      position: fixed; inset: 0; width: 100%; max-width: none;
+      height: 100%; max-height: none; margin: 0; padding: 0; border: 0;
+      background: #06070a; color: #fff;
     }
-    .lightbox-overlay.open { opacity: 1; pointer-events: auto; }
-    .lb-inner {
-      position: relative; width: 100%; max-width: 1200px;
-      padding: 0 68px;
-      display: flex; flex-direction: column; align-items: center;
-    }
-    @media (max-width: 600px) { .lb-inner { padding: 0 48px; } }
-    .lb-img-wrap {
-      width: 100%; height: clamp(240px, 68vh, 680px);
-      position: relative; border-radius: var(--radius); overflow: hidden;
-    }
-    .lb-track {
-      display: flex; height: 100%;
-      transition: transform .4s cubic-bezier(.4,0,.2,1);
-    }
-    .lb-slide { flex: 0 0 100%; height: 100%; }
-    .lb-slide img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .lightbox-overlay[open] { display: flex; align-items: center; }
+    .lightbox-overlay .gallery-main { height: calc(100dvh - 152px); cursor: auto; }
+    .lightbox-overlay .g-zoom-hint { display: none; }
+    .lightbox-overlay .g-counter { top: 12px; bottom: auto; left: 16px; right: auto; }
+    .lightbox-overlay .gallery-thumbs { justify-content: safe center; }
     .lb-close {
-      position: fixed; top: 18px; right: 20px;
-      background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
-      color: #fff; border-radius: 50%;
-      width: 46px; height: 46px;
-      display: flex; align-items: center; justify-content: center;
-      cursor: pointer; font-size: 1.1rem; z-index: 10;
-      transition: background var(--trans);
+      position: absolute; top: 10px; right: 16px; z-index: 2;
+      background: #242630; border: 1px solid #555; color: #fff;
+      border-radius: 50%; width: 44px; height: 44px;
+      display: grid; place-items: center; cursor: pointer;
     }
     .lb-close:hover { background: var(--accent); }
-    .lb-arrow {
-      position: absolute; top: 50%; transform: translateY(-50%);
-      background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
-      color: #fff; border-radius: 50%;
-      width: 50px; height: 50px;
-      display: flex; align-items: center; justify-content: center;
-      cursor: pointer; z-index: 2; font-size: 1rem;
-      transition: background var(--trans);
+    @media (prefers-reduced-motion: reduce) {
+      .gallery-track, .g-arrow, .g-thumb { transition: none; }
+      .gallery-thumbs { scroll-behavior: auto; }
     }
-    .lb-arrow:hover  { background: var(--accent); }
-    .lb-arrow.prev   { left: 0; }
-    .lb-arrow.next   { right: 0; }
-    .lb-counter {
-      margin-top: 14px;
-      font-size: .78rem; color: rgba(255,255,255,.4); letter-spacing: .08em;
-    }
-    .lb-thumbs {
-      display: flex; gap: 7px; margin-top: 11px;
-      overflow-x: auto; max-width: 100%;
-      scrollbar-width: none; padding: 2px 0;
-    }
-    .lb-thumbs::-webkit-scrollbar { display: none; }
-    .lb-thumb {
-      flex: 0 0 54px; height: 38px; border-radius: 6px; overflow: hidden;
-      cursor: pointer; border: 2px solid transparent;
-      opacity: .38; flex-shrink: 0;
-      transition: opacity var(--trans), border-color var(--trans);
-    }
-    .lb-thumb.active { border-color: var(--accent); opacity: 1; }
-    .lb-thumb:hover  { opacity: .72; }
-    .lb-thumb img    { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 
     /* ── CONTENT GRID ───────────────────────────── */
     .vd-content { padding: 36px 0 80px; }
@@ -459,44 +433,52 @@ $imagenes = is_array($auto->imagenes) ? $auto->imagenes : [];
 </div>
 
 <!-- FULL-WIDTH GALLERY -->
-<div class="vd-gallery-wrap">
-
-  <div class="gallery-main" id="galleryMain">
-    <div class="gallery-track" id="galleryTrack">
-      <?php if (count($imagenes) > 0): ?>
-        <?php foreach ($imagenes as $image): ?>
-          <div class="gallery-slide">
-            <img src="<?php echo $image->url; ?>" alt="Foto del vehículo" loading="lazy">
+<div id="gallerySlot">
+  <div class="vd-gallery-wrap">
+    <div class="gallery-main <?php echo $medios[0]->esVideo() ? 'has-video' : ''; ?>" id="galleryMain">
+      <div class="gallery-track" id="galleryTrack">
+        <?php foreach ($medios as $i => $medio):
+          $url = htmlspecialchars($medio->url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>
+          <div class="gallery-slide" <?php if ($i !== 0) echo 'inert'; ?>>
+            <?php if ($medio->esVideo()): ?>
+              <video src="<?php echo $url; ?>" controls playsinline preload="<?php echo $i === 0 ? 'metadata' : 'none'; ?>" aria-label="Video del vehículo <?php echo $i + 1; ?>"></video>
+              <div class="video-error" role="status" hidden>
+                No se pudo reproducir el video.
+                <a href="<?php echo $url; ?>" download>Descargar video</a>
+              </div>
+            <?php else: ?>
+              <img src="<?php echo $url; ?>" alt="Foto del vehículo <?php echo $i + 1; ?>" loading="<?php echo $i === 0 ? 'eager' : 'lazy'; ?>">
+            <?php endif; ?>
           </div>
         <?php endforeach; ?>
-      <?php else: ?>
-        <div class="gallery-slide">
-          <img src="assets/media/content/b-goods/main-slider/main/1.jpg" alt="Foto del vehículo">
-        </div>
+      </div>
+
+      <?php if (count($medios) > 1): ?>
+        <button class="g-arrow prev" id="gPrev" aria-label="Anterior"><i class="fas fa-chevron-left"></i></button>
+        <button class="g-arrow next" id="gNext" aria-label="Siguiente"><i class="fas fa-chevron-right"></i></button>
       <?php endif; ?>
+      <div class="g-counter" id="gCounter" aria-live="polite">1 / <?php echo count($medios); ?></div>
+      <button class="g-zoom-hint" id="gZoom" aria-haspopup="dialog"><i class="fas fa-expand"></i> Ampliar</button>
     </div>
 
-    <?php if (count($imagenes) > 1): ?>
-    <button class="g-arrow prev" id="gPrev" aria-label="Anterior"><i class="fas fa-chevron-left"></i></button>
-    <button class="g-arrow next" id="gNext" aria-label="Siguiente"><i class="fas fa-chevron-right"></i></button>
-    <?php endif; ?>
-
-    <div class="g-counter" id="gCounter">1 / <?php echo count($imagenes) ?: 1; ?></div>
-    <div class="g-zoom-hint"><i class="fas fa-magnifying-glass-plus"></i> Clic para ampliar</div>
-  </div>
-
-  <?php if (count($imagenes) > 1): ?>
-  <div class="gallery-thumbs-wrap">
-    <div class="gallery-thumbs" id="galleryThumbs">
-      <?php foreach ($imagenes as $i => $image): ?>
-        <div class="g-thumb <?php echo $i === 0 ? 'active' : ''; ?>" data-index="<?php echo $i; ?>">
-          <img src="<?php echo $image->url; ?>" alt="Miniatura <?php echo $i+1; ?>" loading="lazy">
+    <?php if (count($medios) > 1): ?>
+      <div class="gallery-thumbs-wrap">
+        <div class="gallery-thumbs" id="galleryThumbs">
+          <?php foreach ($medios as $i => $medio): ?>
+            <button class="g-thumb <?php echo $medio->esVideo() ? 'video' : ''; ?> <?php echo $i === 0 ? 'active' : ''; ?>"
+                    aria-label="Mostrar <?php echo $medio->esVideo() ? 'video' : 'foto'; ?> <?php echo $i + 1; ?>"
+                    aria-current="<?php echo $i === 0 ? 'true' : 'false'; ?>">
+              <?php if ($medio->esVideo()): ?>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>
+              <?php else: ?>
+                <img src="<?php echo htmlspecialchars($medio->url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" alt="" loading="lazy">
+              <?php endif; ?>
+            </button>
+          <?php endforeach; ?>
         </div>
-      <?php endforeach; ?>
-    </div>
+      </div>
+    <?php endif; ?>
   </div>
-  <?php endif; ?>
-
 </div>
 
 <!-- CONTENT -->
@@ -546,34 +528,9 @@ $imagenes = is_array($auto->imagenes) ? $auto->imagenes : [];
 </div>
 
 <!-- LIGHTBOX -->
-<div class="lightbox-overlay" id="lightbox" role="dialog" aria-modal="true" aria-label="Galería">
-  <button class="lb-close" id="lbClose" aria-label="Cerrar"><i class="fas fa-times"></i></button>
-  <div class="lb-inner">
-    <div class="lb-img-wrap" style="position:relative">
-      <div class="lb-track" id="lbTrack">
-        <?php if (count($imagenes) > 0): ?>
-          <?php foreach ($imagenes as $image): ?>
-            <div class="lb-slide"><img src="<?php echo $image->url; ?>" alt="Foto"></div>
-          <?php endforeach; ?>
-        <?php else: ?>
-          <div class="lb-slide"><img src="assets/media/content/b-goods/main-slider/main/1.jpg" alt="Foto"></div>
-        <?php endif; ?>
-      </div>
-      <?php if (count($imagenes) > 1): ?>
-      <button class="lb-arrow prev" id="lbPrev"><i class="fas fa-chevron-left"></i></button>
-      <button class="lb-arrow next" id="lbNext"><i class="fas fa-chevron-right"></i></button>
-      <?php endif; ?>
-    </div>
-    <div class="lb-counter" id="lbCounter">1 / <?php echo count($imagenes) ?: 1; ?></div>
-    <div class="lb-thumbs" id="lbThumbs">
-      <?php foreach ($imagenes as $i => $image): ?>
-        <div class="lb-thumb <?php echo $i === 0 ? 'active' : ''; ?>" data-index="<?php echo $i; ?>">
-          <img src="<?php echo $image->url; ?>" alt="Min">
-        </div>
-      <?php endforeach; ?>
-    </div>
-  </div>
-</div>
+<dialog class="lightbox-overlay" id="lightbox" aria-label="Galería del vehículo">
+  <button class="lb-close" id="lbClose" aria-label="Cerrar" autofocus><i class="fas fa-times"></i></button>
+</dialog>
 
 <?php include 'template/footer.php'; ?>
 
@@ -585,88 +542,99 @@ $imagenes = is_array($auto->imagenes) ? $auto->imagenes : [];
 <script src="assets/plugins/headers/slidebar.js"></script>
 <script src="assets/plugins/headers/header.js"></script>
 <script src="assets/plugins/jqBootstrapValidation.js"></script>
-<script src="assets/plugins/contact_me.js"></script>
+<script src="assets/plugins/rendro-easy-pie-chart/jquery.waypoints.min.js"></script>
 <script src="assets/plugins/scrollreveal/scrollreveal.min.js"></script>
 <script src="assets/plugins/ofi.min.js"></script>
 <script src="assets/js/custom.js"></script>
 
 <script>
 (function () {
-  const total = <?php echo count($imagenes) ?: 1; ?>;
+  const slot = document.getElementById('gallerySlot');
+  const gallery = slot.querySelector('.vd-gallery-wrap');
+  const main = document.getElementById('galleryMain');
+  const track = document.getElementById('galleryTrack');
+  const slides = track.children;
+  const thumbs = gallery.querySelectorAll('.g-thumb');
+  const zoom = document.getElementById('gZoom');
+  const lightbox = document.getElementById('lightbox');
   let current = 0;
 
+  track.querySelectorAll('video').forEach(video => {
+    function showError() {
+      video.hidden = true;
+      video.nextElementSibling.hidden = false;
+    }
+    video.addEventListener('error', showError);
+    if (video.error) showError();
+  });
+
+  function pauseVideo() {
+    slides[current].querySelector('video')?.pause();
+  }
+
   function setSlide(index) {
-    current = (index + total) % total;
-
-    // main
-    const track = document.getElementById('galleryTrack');
-    if (track) track.style.transform = `translateX(-${current * 100}%)`;
-    const counter = document.getElementById('gCounter');
-    if (counter) counter.textContent = `${current + 1} / ${total}`;
-
-    // main thumbs
-    document.querySelectorAll('.g-thumb').forEach((t, i) => t.classList.toggle('active', i === current));
-    const at = document.querySelector('.g-thumb.active');
-    if (at) at.scrollIntoView({ inline: 'center', behavior: 'smooth', block: 'nearest' });
-
-    // lightbox
-    const lbTrack = document.getElementById('lbTrack');
-    if (lbTrack) lbTrack.style.transform = `translateX(-${current * 100}%)`;
-    const lbCounter = document.getElementById('lbCounter');
-    if (lbCounter) lbCounter.textContent = `${current + 1} / ${total}`;
-
-    // lb thumbs
-    document.querySelectorAll('.lb-thumb').forEach((t, i) => t.classList.toggle('active', i === current));
-    const alt = document.querySelector('.lb-thumb.active');
-    if (alt) alt.scrollIntoView({ inline: 'center', behavior: 'smooth', block: 'nearest' });
-  }
-
-  // Main controls
-  document.getElementById('gPrev')?.addEventListener('click', e => { e.stopPropagation(); setSlide(current - 1); });
-  document.getElementById('gNext')?.addEventListener('click', e => { e.stopPropagation(); setSlide(current + 1); });
-  document.querySelectorAll('.g-thumb').forEach(t =>
-    t.addEventListener('click', () => setSlide(parseInt(t.dataset.index)))
-  );
-
-  // Touch swipe — main
-  let tx = 0;
-  const gMain = document.getElementById('galleryMain');
-  if (gMain) {
-    gMain.addEventListener('touchstart', e => { tx = e.changedTouches[0].clientX; }, { passive: true });
-    gMain.addEventListener('touchend',   e => {
-      const dx = e.changedTouches[0].clientX - tx;
-      if (Math.abs(dx) > 40) setSlide(current + (dx < 0 ? 1 : -1));
+    const next = (index + slides.length) % slides.length;
+    if (next === current) return;
+    pauseVideo();
+    slides[current].inert = true;
+    current = next;
+    slides[current].inert = false;
+    const video = slides[current].querySelector('video');
+    main.classList.toggle('has-video', Boolean(video));
+    if (video) video.preload = 'metadata';
+    track.style.transform = 'translateX(-' + current * 100 + '%)';
+    document.getElementById('gCounter').textContent = (current + 1) + ' / ' + slides.length;
+    thumbs.forEach((thumb, i) => {
+      thumb.classList.toggle('active', i === current);
+      thumb.setAttribute('aria-current', String(i === current));
     });
-    gMain.addEventListener('click', openLightbox);
+    const strip = thumbs[current].parentElement;
+    strip.scrollLeft = thumbs[current].offsetLeft - strip.offsetLeft - (strip.clientWidth - thumbs[current].offsetWidth) / 2;
   }
 
-  // Lightbox
-  const lb = document.getElementById('lightbox');
-  function openLightbox()  { lb.classList.add('open');    document.body.style.overflow = 'hidden'; }
-  function closeLightbox() { lb.classList.remove('open'); document.body.style.overflow = ''; }
+  document.getElementById('gPrev')?.addEventListener('click', () => setSlide(current - 1));
+  document.getElementById('gNext')?.addEventListener('click', () => setSlide(current + 1));
+  thumbs.forEach((thumb, i) => thumb.addEventListener('click', () => setSlide(i)));
 
-  document.getElementById('lbClose')?.addEventListener('click', closeLightbox);
-  document.getElementById('lbPrev') ?.addEventListener('click', () => setSlide(current - 1));
-  document.getElementById('lbNext') ?.addEventListener('click', () => setSlide(current + 1));
-  document.querySelectorAll('.lb-thumb').forEach(t =>
-    t.addEventListener('click', () => setSlide(parseInt(t.dataset.index)))
-  );
-  lb?.addEventListener('click', e => { if (e.target === lb) closeLightbox(); });
-
-  // Touch swipe — lightbox
-  let lx = 0;
-  lb?.addEventListener('touchstart', e => { lx = e.changedTouches[0].clientX; }, { passive: true });
-  lb?.addEventListener('touchend',   e => {
-    const dx = e.changedTouches[0].clientX - lx;
+  // Los gestos sobre el reproductor pertenecen a sus controles.
+  let touchX = null;
+  main.addEventListener('touchstart', event => {
+    touchX = event.target.closest('video, button, a') ? null : event.changedTouches[0].clientX;
+  }, { passive: true });
+  main.addEventListener('touchend', event => {
+    if (touchX === null) return;
+    const dx = event.changedTouches[0].clientX - touchX;
     if (Math.abs(dx) > 40) setSlide(current + (dx < 0 ? 1 : -1));
   });
 
-  // Keyboard
-  document.addEventListener('keydown', e => {
-    if (!lb?.classList.contains('open')) return;
-    if (e.key === 'Escape')     closeLightbox();
-    if (e.key === 'ArrowLeft')  setSlide(current - 1);
-    if (e.key === 'ArrowRight') setSlide(current + 1);
+  // La vista ampliada comparte el reproductor, la posición y las miniaturas.
+  function openLightbox() {
+    if (lightbox.open) return;
+    pauseVideo();
+    slot.style.height = gallery.offsetHeight + 'px';
+    lightbox.append(gallery);
+    lightbox.showModal();
+    document.body.style.overflow = 'hidden';
+  }
+  zoom.addEventListener('click', openLightbox);
+  track.addEventListener('click', event => {
+    if (event.target.matches('img')) openLightbox();
+  });
+  document.getElementById('lbClose').addEventListener('click', () => lightbox.close());
+  lightbox.addEventListener('click', event => {
+    if (event.target === lightbox) lightbox.close();
+  });
+  lightbox.addEventListener('close', () => {
+    pauseVideo();
+    slot.append(gallery);
+    slot.style.height = '';
+    document.body.style.overflow = '';
+    zoom.focus({ preventScroll: true });
+  });
+  lightbox.addEventListener('keydown', event => {
+    if (event.target.matches('video')) return;
+    if (event.key === 'ArrowLeft') setSlide(current - 1);
+    if (event.key === 'ArrowRight') setSlide(current + 1);
   });
 })();
 </script>

@@ -11,6 +11,7 @@ use App\Models\Interior;
 use App\Models\Marca;
 use App\Models\Modelo;
 use App\Models\Transmision;
+use App\Services\AutoMedia;
 use App\Services\AutoQrLabelService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -22,6 +23,8 @@ use Illuminate\View\View;
 
 class AutoController extends Controller
 {
+    public function __construct(private AutoMedia $media) {}
+
     /**
      * Display a listing of the resource.
      */
@@ -58,7 +61,7 @@ class AutoController extends Controller
             $data = $this->normalizedData($request);
             $data += ['en_banner' => 0, 'pausado' => 0, 'imagen' => '', 'kilometragePermitido' => 0, 'fecha_subido' => now()->toDateString(), 'vendido' => 0, 'fecha_venta' => '1970-01-01 00:00:00', 'notificado' => 0, 'almacen_verificado' => 0];
             $auto = Auto::create($data);
-            $this->assignGalleryImages($auto, $request->input('gallery_images', []));
+            $this->assignMedia($auto, $request);
 
             return $auto;
         });
@@ -89,7 +92,7 @@ class AutoController extends Controller
     {
         DB::transaction(function () use ($request, $auto): void {
             $auto->update($this->normalizedData($request));
-            $this->assignGalleryImages($auto, $request->input('gallery_images', []));
+            $this->assignMedia($auto, $request);
             DB::table('log_cambio_auto')->insert(['id_auto' => $auto->id, 'ip' => mb_substr((string) $request->ip(), 0, 20), 'mensaje' => "El auto con id {$auto->id} fue actualizado desde Laravel", 'ultima_act' => now(), 'id_usuario' => session('haro_admin.id')]);
         });
 
@@ -177,7 +180,7 @@ class AutoController extends Controller
 
     public function setCover(Auto $auto, Imagen $imagen): RedirectResponse
     {
-        abort_unless((int) $imagen->id_auto === $auto->id, 422);
+        abort_unless((int) $imagen->id_auto === $auto->id && ! $imagen->isVideo(), 422);
         $auto->update(['imagen' => $imagen->url]);
 
         return back()->with('success', 'Portada actualizada.');
@@ -185,27 +188,38 @@ class AutoController extends Controller
 
     private function formData(?Auto $auto = null): array
     {
-        $auto?->load('imagenes');
+        if ($auto) {
+            $auto->load(['imagenes' => fn ($query) => $query->orderBy('id'), 'marca', 'modelo']);
+            $auto->setRelation('imagenes', $auto->imagenes->sortByDesc->isVideo()->values());
+        }
 
         return ['auto' => $auto, 'marcas' => Marca::orderBy('marca')->get(), 'modelos' => Modelo::orderBy('modelo')->get(), 'transmisiones' => Transmision::orderBy('transmision')->get(), 'interiores' => Interior::orderBy('interior')->get(), 'clientes' => ClienteBanca::orderBy('nombre')->get(), 'almacenes' => Almacen::orderBy('des_gen')->get(), 'galeria' => Imagen::where('id_auto', 0)->orderByDesc('id')->limit(80)->get()];
     }
 
     private function normalizedData(AutoRequest $request): array
     {
-        $data = Arr::except($request->validated(), ['gallery_images', 'consig']);
+        $data = Arr::except($request->validated(), ['gallery_images', 'imagenes', 'consig']);
         $data['consig'] = $request->boolean('consig');
 
         return $data;
     }
 
-    private function assignGalleryImages(Auto $auto, array $imageIds): void
+    private function assignMedia(Auto $auto, AutoRequest $request): void
     {
-        if ($imageIds === []) {
+        $imageIds = $request->validated('gallery_images') ?? [];
+        $uploads = $request->validated('imagenes', []);
+        if ($imageIds === [] && $uploads === []) {
             return;
         }
-        Imagen::whereIn('id', $imageIds)->where('id_auto', 0)->update(['id_auto' => $auto->id]);
-        if ($auto->imagen === '') {
-            $auto->update(['imagen' => Imagen::where('id_auto', $auto->id)->value('url') ?? '']);
+        if ($imageIds !== []) {
+            Imagen::whereIn('id', $imageIds)->where('id_auto', 0)->update(['id_auto' => $auto->id]);
+        }
+        $this->media->store($uploads, $auto->id);
+        if (empty($auto->imagen)) {
+            $photo = $auto->imagenes()->orderBy('id')->get(['url'])->reject->isVideo()->first();
+            if ($photo) {
+                $auto->update(['imagen' => $photo->url]);
+            }
         }
     }
 }

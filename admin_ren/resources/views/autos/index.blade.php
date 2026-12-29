@@ -15,7 +15,7 @@
 
     <div class="divide-y divide-slate-100">
     @forelse($autos as $auto)
-        @php($photo = $auto->imagen ?: $auto->imagenes->first()?->url)
+        @php($photo = $auto->imagen ?: $auto->imagenes->reject->isVideo()->first()?->url)
         <article class="inventory-row">
             <div class="inventory-photo">
                 @if($photo)<img loading="lazy" decoding="async" src="{{ $photo }}" alt="{{ $auto->marca?->marca }} {{ $auto->modelo?->modelo }}">@else<x-icon name="car" />@endif

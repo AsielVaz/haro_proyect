@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Services\AutoMedia;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -44,6 +45,12 @@ class AutoRequest extends FormRequest
             'consig' => ['nullable', 'boolean'],
             'gallery_images' => ['nullable', 'array'],
             'gallery_images.*' => ['integer', 'exists:imagen,id'],
+            ...AutoMedia::rules(required: false),
         ];
+    }
+
+    public function messages(): array
+    {
+        return AutoMedia::messages();
     }
 }

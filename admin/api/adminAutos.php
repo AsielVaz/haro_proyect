@@ -52,6 +52,16 @@ class Imagen
   public $auto;
   public $url;
 
+  public function esVideo(): bool
+  {
+    return self::esUrlVideo((string) $this->url);
+  }
+
+  public static function esUrlVideo(string $url): bool
+  {
+    return (bool) preg_match('/\.(mp4|webm)(?:[?#]|$)/i', $url);
+  }
+
   public function __construct()
   {
     $this->id = 0;
@@ -217,11 +227,15 @@ class AdministradorAutos extends conector
 
   public function asignarPortada($id, $auto)
   {
-    $sql = "UPDATE `auto` SET `imagen` = '$id' WHERE id = $auto;";
-    $this->ejecutar($sql);
+    $this->asignarPortadaAuto($auto, $id);
   }
 
   public function dameImgenes($id)
+  {
+    return array_values(array_filter($this->dameMedios($id), fn (Imagen $item) => !$item->esVideo()));
+  }
+
+  private function dameMedios($id): array
   {
     $id = (int) $id;
     if ($this->imagenesPorAuto !== null && array_key_exists($id, $this->imagenesPorAuto)) {
@@ -234,7 +248,7 @@ class AdministradorAutos extends conector
     if ($this->consultasImagenIndividual === 0) {
       $this->imagenesPorAuto ??= [];
       $this->imagenesPorAuto[$id] = [];
-      $result = $this->ejecutar("SELECT `id`, `id_auto`, `url` FROM `imagen` WHERE `id_auto` = $id");
+      $result = $this->ejecutar("SELECT `id`, `id_auto`, `url` FROM `imagen` WHERE `id_auto` = $id ORDER BY `id`");
       while ($row = $result->fetch_assoc()) {
         $imagen = new Imagen();
         $imagen->id = $row['id'];
@@ -253,7 +267,7 @@ class AdministradorAutos extends conector
   public function dameImgenesTotal()
   {
     $this->cargarCacheImagenes();
-    return $this->imagenesTodas;
+    return array_values(array_filter($this->imagenesTodas, fn (Imagen $item) => !$item->esVideo()));
   }
 
 
@@ -268,7 +282,9 @@ class AdministradorAutos extends conector
       $imagen->id = $row['id'];
       $imagen->auto = $row['id_auto'];
       $imagen->url = $row['url'];
-      $arrelgoImagenes[] = $imagen;
+      if (!$imagen->esVideo()) {
+        $arrelgoImagenes[] = $imagen;
+      }
     }
 
     return $arrelgoImagenes;
@@ -293,7 +309,7 @@ class AdministradorAutos extends conector
   function eliminarAuto($id)
   {
     $auto = $this->dameAuto($id);
-    if (!$auto->imagen) {
+    if (!$auto->imagen && isset($auto->imagenes[0])) {
       $this->asignarPortada($auto->imagenes[0]->id, $id);
       for ($i = 1; $i < count($auto->imagenes); $i++) {
         $this->eliminarImagen($auto->imagenes[$i]->id);
@@ -482,7 +498,7 @@ AND EXISTS (
     return $auto;
   }
 
-  function dameAuto($id)
+  function dameAuto($id, bool $incluirVideos = false)
   {
     $adminEditor = new AdministradorEditor();
     $adminCliente = new AdministradorClientes();
@@ -529,8 +545,7 @@ AND EXISTS (
       $auto->kilometrage = "N/E ";
     }
 
-    $auto->imagenes = $this->dameImgenes($auto->id);
-
+    $auto->imagenes = $incluirVideos ? $this->dameMedios($auto->id) : $this->dameImgenes($auto->id);
 
     return $auto;
   }
@@ -652,7 +667,7 @@ AND EXISTS (
   function cuentaImagenesAuto($auto)
   {
 
-    $sql = "select count(id) as suma from imagen WHERE id_auto = $auto;";
+    $sql = "select count(id) as suma from imagen WHERE id_auto = $auto AND LOWER(url) NOT REGEXP '[.](mp4|webm)([?#]|$)';";
 
     $result = $this->ejecutar($sql);
     while ($row = $result->fetch_assoc()) {
@@ -1641,7 +1656,7 @@ AND EXISTS (
   public function obtenerAutosParaAsignarPortada()
   {
     $sql = "SELECT a.id, a.fecha_cap,
-      (SELECT i.url FROM imagen i WHERE i.id_auto = a.id ORDER BY i.id ASC LIMIT 1) AS primera_imagen
+      (SELECT i.url FROM imagen i WHERE i.id_auto = a.id AND LOWER(i.url) NOT REGEXP '[.](mp4|webm)([?#]|$)' ORDER BY i.id ASC LIMIT 1) AS primera_imagen
       FROM auto a
       WHERE (a.imagen IS NULL OR a.imagen = '')
         AND EXISTS (SELECT 1 FROM imagen i WHERE i.id_auto = a.id)";
@@ -1655,6 +1670,9 @@ AND EXISTS (
 
   public function asignarPortadaAuto($idAuto, $rutaImagen)
   {
+    if (Imagen::esUrlVideo((string) $rutaImagen)) {
+      return false;
+    }
     $idAuto = (int) $idAuto;
     $rutaImagen = $this->escapar((string) $rutaImagen);
     return $this->ejecutar("UPDATE auto SET imagen = '$rutaImagen' WHERE id = $idAuto");

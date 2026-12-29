@@ -30,6 +30,13 @@ return [
 
     'disks' => [
 
+        'autos' => [
+            'driver' => 'local',
+            'root' => dirname(base_path()).'/cat_autos_img',
+            'visibility' => 'public',
+            'throw' => true,
+        ],
+
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
