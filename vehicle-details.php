@@ -441,7 +441,7 @@ if (!$medios) {
           $url = htmlspecialchars($medio->url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>
           <div class="gallery-slide" <?php if ($i !== 0) echo 'inert'; ?>>
             <?php if ($medio->esVideo()): ?>
-              <video src="<?php echo $url; ?>" controls playsinline preload="<?php echo $i === 0 ? 'metadata' : 'none'; ?>" aria-label="Video del vehículo <?php echo $i + 1; ?>"></video>
+              <video src="<?php echo $url; ?>" controls muted loop playsinline preload="<?php echo $i === 0 ? 'metadata' : 'none'; ?>" aria-label="Video del vehículo <?php echo $i + 1; ?>"></video>
               <div class="video-error" role="status" hidden>
                 No se pudo reproducir el video.
                 <a href="<?php echo $url; ?>" download>Descargar video</a>
@@ -557,6 +557,7 @@ if (!$medios) {
   const thumbs = gallery.querySelectorAll('.g-thumb');
   const zoom = document.getElementById('gZoom');
   const lightbox = document.getElementById('lightbox');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let current = 0;
 
   track.querySelectorAll('video').forEach(video => {
@@ -568,20 +569,25 @@ if (!$medios) {
     if (video.error) showError();
   });
 
-  function pauseVideo() {
-    slides[current].querySelector('video')?.pause();
+  function playVideo(video) {
+    if (!video || video.error) return;
+    // Si el navegador bloquea el inicio automático, quedan disponibles los controles.
+    video.play().catch(() => {});
   }
 
-  function setSlide(index) {
+  if (!reducedMotion.matches) playVideo(slides[current].querySelector('video'));
+
+  function setSlide(index, fromThumbnail = false) {
     const next = (index + slides.length) % slides.length;
-    if (next === current) return;
-    pauseVideo();
+    const video = slides[next].querySelector('video');
+    if (next === current) return playVideo(video);
+    slides[current].querySelector('video')?.pause();
     slides[current].inert = true;
     current = next;
     slides[current].inert = false;
-    const video = slides[current].querySelector('video');
     main.classList.toggle('has-video', Boolean(video));
-    if (video) video.preload = 'metadata';
+    if (!reducedMotion.matches || fromThumbnail) playVideo(video);
+    else if (video) video.preload = 'metadata';
     track.style.transform = 'translateX(-' + current * 100 + '%)';
     document.getElementById('gCounter').textContent = (current + 1) + ' / ' + slides.length;
     thumbs.forEach((thumb, i) => {
@@ -594,7 +600,7 @@ if (!$medios) {
 
   document.getElementById('gPrev')?.addEventListener('click', () => setSlide(current - 1));
   document.getElementById('gNext')?.addEventListener('click', () => setSlide(current + 1));
-  thumbs.forEach((thumb, i) => thumb.addEventListener('click', () => setSlide(i)));
+  thumbs.forEach((thumb, i) => thumb.addEventListener('click', () => setSlide(i, true)));
 
   // Los gestos sobre el reproductor pertenecen a sus controles.
   let touchX = null;
@@ -608,12 +614,18 @@ if (!$medios) {
   });
 
   // La vista ampliada comparte el reproductor, la posición y las miniaturas.
+  function moveGallery(container) {
+    const video = slides[current].querySelector('video');
+    const playing = video && !video.paused;
+    container.append(gallery);
+    if (playing) playVideo(video);
+  }
+
   function openLightbox() {
     if (lightbox.open) return;
-    pauseVideo();
     slot.style.height = gallery.offsetHeight + 'px';
-    lightbox.append(gallery);
     lightbox.showModal();
+    moveGallery(lightbox);
     document.body.style.overflow = 'hidden';
   }
   zoom.addEventListener('click', openLightbox);
@@ -625,8 +637,7 @@ if (!$medios) {
     if (event.target === lightbox) lightbox.close();
   });
   lightbox.addEventListener('close', () => {
-    pauseVideo();
-    slot.append(gallery);
+    moveGallery(slot);
     slot.style.height = '';
     document.body.style.overflow = '';
     zoom.focus({ preventScroll: true });
