@@ -1,4 +1,7 @@
+@inject('kling', 'App\Services\KlingCli')
 @php($tomas = $auto->imagenes->filter->klingPhoto())
+@php($autorizado = !$kling->enabled() || $kling->authorized((int) session('haro_admin.id')))
+@if($autorizado || $videoPendiente)
 <section class="panel promo-video" aria-labelledby="promo-title" data-promo
          data-start="{{ route('autos.video.store', $auto) }}"
          data-refresh="{{ route('autos.video.refresh', $auto) }}"
@@ -11,7 +14,7 @@
                 <p class="text-sm text-slate-600">Kling 4.5 Preview · 10 s · 480p</p>
             </div>
         </div>
-        <button type="button" class="btn-secondary" data-choose aria-haspopup="dialog" @disabled($tomas->isEmpty() || $auto->vendido || $videoPendiente)>
+        <button type="button" class="btn-secondary" data-choose aria-haspopup="dialog" @disabled($tomas->isEmpty() || $auto->vendido || $videoPendiente || !$autorizado)>
             <x-icon name="image" /> Seleccionar tomas
         </button>
     </div>
@@ -44,8 +47,10 @@
                 <strong class="text-sm" aria-live="polite" data-count>0 de 6 tomas</strong>
                 <button type="button" class="btn-primary" data-generate disabled><x-icon name="video" /> Generar video</button>
             </div>
-            <p class="mt-3 text-xs leading-5 text-slate-600">Kling 4.5 Preview · 10 s · 480p · Horizontal. La generación consume saldo de la API y guarda el video como primer archivo del auto.</p>
-            @if(blank(config('services.kling.key')))
+            <p class="mt-3 text-xs leading-5 text-slate-600">Kling 4.5 Preview · 10 s · 480p · Horizontal. {{ $kling->enabled() ? 'Usa créditos de la cuenta de Kling conectada en esta computadora.' : 'Consume saldo de la API.' }} El video se guardará al inicio de la galería.</p>
+            @if(!$autorizado || $auto->vendido)
+                <p class="mt-2 text-sm text-amber-900" data-no-key>La generación está deshabilitada para esta unidad o usuario.</p>
+            @elseif(!$kling->enabled() && blank(config('services.kling.key')))
                 <p class="mt-2 text-sm text-amber-900" data-no-key>Falta configurar KLING_API_KEY en el servidor.</p>
             @endif
             <p class="mt-2 text-sm text-red-700" role="alert" data-problem hidden></p>
@@ -53,3 +58,4 @@
     </dialog>
     <template data-result><x-auto-video /></template>
 </section>
+@endif

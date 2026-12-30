@@ -25,32 +25,46 @@ class KlingClient
             ->acceptJson()->withoutRedirecting()->connectTimeout(5)->timeout(25);
     }
 
-    /** @param list<int> $ids */
-    public function contents(Auto $auto, array $ids): array
+    /**
+     * @param  list<int>  $ids
+     * @return list<string>
+     */
+    public function photos(Auto $auto, array $ids): array
     {
         $photos = $auto->imagenes()->whereIn('id', $ids)->get()->keyBy('id');
-        $origin = rtrim((string) config('services.kling.media_origin'), '/');
-        $bytes = 0;
-        $images = [];
-        $shots = [];
-        foreach ($ids as $index => $id) {
+        $names = [];
+        foreach ($ids as $id) {
             $photo = $photos->get($id);
             $name = $photo?->klingPhoto();
             if (! $name) {
                 throw ValidationException::withMessages(['tomas' => 'Selecciona únicamente fotos JPG o PNG asignadas a esta unidad.']);
             }
             $path = Storage::disk('autos')->path($name);
-            $info = is_file($path) ? @getimagesize($path) : false;
+            $info = is_file($path) && ! is_link($path) ? @getimagesize($path) : false;
             if (! $info || ! in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG], true)
                 || min($info[0], $info[1]) < 300 || max($info[0], $info[1]) > min($info[0], $info[1]) * 2.5
                 || filesize($path) > 30 * 1024 * 1024) {
                 throw ValidationException::withMessages(['tomas' => "Revisa la foto #{$id}. Debe estar disponible, medir al menos 300 px por lado y tener una proporción entre 2:5 y 5:2 (máximo 30 MB)."]);
             }
 
+            $names[] = $name;
+        }
+
+        return $names;
+    }
+
+    /** @param list<int> $ids */
+    public function contents(Auto $auto, array $ids): array
+    {
+        $origin = rtrim((string) config('services.kling.media_origin'), '/');
+        $bytes = 0;
+        $images = [];
+        $shots = [];
+        foreach ($this->photos($auto, $ids) as $index => $name) {
             if ($origin !== '' && str_starts_with($origin, 'https://')) {
-                $source = $origin.$photo->url;
+                $source = $origin.'/cat_autos_img/'.$name;
             } else {
-                $bytes += filesize($path);
+                $bytes += Storage::disk('autos')->size($name);
                 $limit = ini_parse_quantity(ini_get('memory_limit'));
                 if ($limit > 0 && memory_get_usage(true) + 6 * $bytes + 8388608 > $limit) {
                     throw ValidationException::withMessages(['tomas' => 'Las fotos exceden la memoria disponible. Usa archivos más ligeros o configura KLING_MEDIA_ORIGIN.']);

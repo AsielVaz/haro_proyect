@@ -21,7 +21,13 @@ class VideoAutoService
 
     private const SAVING = ['estado' => 'procesando', 'mensaje' => 'Kling terminó el video. Volveremos a intentar guardarlo sin generar otro.'];
 
-    public function __construct(private KlingClient $client) {}
+    private const QUEUED = ['estado' => 'procesando', 'mensaje' => 'Tomas en cola. Puedes cerrar la página. La computadora de Haro enviará el pedido a Kling.'];
+
+    private const INVALID = ['estado' => 'error', 'mensaje' => 'El pedido ya no está autorizado o las fotos no están disponibles. Revisa la unidad y las tomas.'];
+
+    private const EXPIRED = ['estado' => 'error', 'mensaje' => 'No se pudo completar el video en 24 horas. Verifica la tarea en Kling antes de generar otra.'];
+
+    public function __construct(private KlingClient $client, private KlingCli $cli, private KlingReference $reference) {}
 
     private function path(int $autoId): string
     {
@@ -49,17 +55,29 @@ class VideoAutoService
     }
 
     /** @param list<int> $ids */
-    public function start(Auto $auto, array $ids): array
+    public function start(Auto $auto, array $ids, int $userId): array
     {
-        return Cache::lock("kling.auto.{$auto->id}", 120)->get(function () use ($auto, $ids): array {
+        abort_if($this->cli->enabled() && ! $this->cli->authorized($userId), 403, 'No tienes permiso para usar los créditos de Kling.');
+
+        return Cache::lock("kling.auto.{$auto->id}", 120)->get(function () use ($auto, $ids, $userId): array {
             if ($this->pending($auto->id)) {
                 return self::PENDING;
             }
-            if (! $this->client->configured()) {
+            $task = ['reference' => (string) Str::uuid(), 'task_id' => null, 'started' => now()->timestamp, 'next' => now()->timestamp + 10];
+            if ($this->cli->enabled()) {
+                $names = $this->client->photos($auto, $ids);
+                $task['next'] = now()->timestamp;
+                $this->save($auto->id, $task + [
+                    'driver' => 'cli', 'user' => $userId, 'shots' => $ids, 'names' => $names, 'notice' => self::QUEUED,
+                ]);
+                Cache::forget("kling.result.{$auto->id}");
+
+                return self::QUEUED;
+            }
+            if (config('services.kling.driver') !== 'api' || ! $this->client->configured()) {
                 throw ValidationException::withMessages(['tomas' => 'Configura KLING_API_KEY en el servidor para generar videos.']);
             }
             $contents = $this->client->contents($auto, $ids);
-            $task = ['reference' => (string) Str::uuid(), 'task_id' => null, 'started' => now()->timestamp, 'next' => now()->timestamp + 10];
 
             // Persistir antes del POST permite recuperar un envío sin respuesta sin volver a cobrarlo.
             $this->save($auto->id, $task);
@@ -83,6 +101,128 @@ class VideoAutoService
         }) ?: self::PENDING;
     }
 
+    private function validSelection(int $autoId, array $task): bool
+    {
+        $auto = Auto::find($autoId);
+
+        return $auto && ! $auto->vendido && $this->cli->authorized($task['user'])
+            && now()->timestamp - $task['started'] < 86400
+            && $this->client->photos($auto, $task['shots']) === $task['names'];
+    }
+
+    /** Aparta un pedido para consulta. La reserva de pago se confirma por separado una sola vez. */
+    public function next(bool $remote = false): array
+    {
+        Cache::put('kling.worker', true, 240);
+        foreach ($this->pendingIds() as $autoId) {
+            $job = Cache::lock("kling.auto.{$autoId}", 120)->get(function () use ($autoId, $remote): array {
+                if (! $this->pending($autoId)) {
+                    return [];
+                }
+                $task = File::json($this->path($autoId));
+                if (($task['driver'] ?? 'api') !== 'cli' || $task['next'] > now()->timestamp) {
+                    return [];
+                }
+                if (now()->timestamp - $task['started'] >= 86400) {
+                    $this->finish($autoId, self::EXPIRED);
+
+                    return [];
+                }
+                $job = ['auto' => $autoId, 'reference' => $task['reference'], 'task_id' => $task['task_id']];
+                if (isset($task['shots'])) {
+                    $temp = Storage::disk('local')->path("kling/{$task['reference']}.jpg");
+                    try {
+                        if (! $this->validSelection($autoId, $task)) {
+                            $this->finish($autoId, self::INVALID);
+
+                            return [];
+                        }
+                        $input = $this->reference->prepare($task['names'], $temp);
+                        $job['prompt'] = $input['prompt'];
+                        $job['multiple'] = count($task['names']) > 1;
+                        $job['type'] = getimagesize($input['image'])[2] === IMAGETYPE_PNG ? 'png' : 'jpg';
+                        if ($remote) {
+                            $job['image'] = base64_encode(File::get($input['image']));
+                        } else {
+                            $job['file'] = $input['image'];
+                        }
+                    } catch (Throwable $error) {
+                        logger()->warning('No se pudieron preparar las tomas de Kling.', ['auto' => $autoId, 'error' => $error::class]);
+                        $this->finish($autoId, self::INVALID);
+
+                        return [];
+                    } finally {
+                        if ($remote || ! isset($job['file'])) {
+                            File::delete($temp);
+                        }
+                    }
+                }
+                $task['next'] = now()->timestamp + 60;
+                $this->save($autoId, $task);
+
+                return $job;
+            });
+            if ($job) {
+                return $job;
+            }
+        }
+
+        return [];
+    }
+
+    public function updateLocal(array $data): array
+    {
+        $autoId = (int) $data['auto'];
+
+        return Cache::lock("kling.auto.{$autoId}", 120)->get(function () use ($autoId, $data): array {
+            if (! $this->pending($autoId)) {
+                return ['ok' => false];
+            }
+            $task = File::json($this->path($autoId));
+            if (($task['driver'] ?? 'api') !== 'cli' || $task['reference'] !== $data['reference']) {
+                return ['ok' => false];
+            }
+            if ($data['action'] === 'reserve') {
+                if (! isset($task['shots'])) {
+                    return ['ok' => false];
+                }
+                try {
+                    $valid = $this->validSelection($autoId, $task);
+                } catch (ValidationException) {
+                    $valid = false;
+                }
+                if (! $valid) {
+                    $this->finish($autoId, self::INVALID);
+
+                    return ['ok' => false];
+                }
+                // Persistir antes del único envío de pago. Un reinicio solo puede consultar el recibo.
+                unset($task['shots'], $task['names']);
+                $task['notice'] = self::CHECKING;
+                $task['next'] = now()->timestamp + 180;
+                $this->save($autoId, $task);
+
+                return ['ok' => true];
+            }
+
+            $id = $data['task_id'] ?? null;
+            if (isset($task['shots']) || ($task['task_id'] && $id !== $task['task_id'])) {
+                return ['ok' => false];
+            }
+            if ($data['status'] === 'rejected' && ! $id) {
+                $this->finish($autoId, ['estado' => 'error', 'mensaje' => 'Kling rechazó el envío. Revisa la sesión, los créditos y las fotos.']);
+            } else {
+                $task['task_id'] = $id;
+                $result = ! $id || $data['status'] === 'unknown' ? null : [
+                    'status' => $data['status'], 'outputs' => [['type' => 'video', 'url' => $data['url'] ?? null]],
+                ];
+                $this->settle($autoId, $task, $result);
+            }
+
+            return ['ok' => true];
+        }) ?: ['ok' => false];
+    }
+
     public function refresh(int $autoId): array
     {
         return Cache::lock("kling.auto.{$autoId}", 120)->get(function () use ($autoId): array {
@@ -90,44 +230,59 @@ class VideoAutoService
                 return Cache::get("kling.result.{$autoId}", ['estado' => 'inactivo', 'mensaje' => 'No hay videos pendientes.']);
             }
             $task = File::json($this->path($autoId));
+            if (($task['driver'] ?? 'api') === 'cli') {
+                if (! Cache::has('kling.worker')) {
+                    return ['estado' => 'procesando', 'mensaje' => 'En espera de la computadora de Haro. Comprueba que esté encendida y con la sesión de Windows iniciada.'];
+                }
+
+                return $task['notice'] ?? self::PENDING;
+            }
             if ($task['next'] > now()->timestamp) {
                 return $task['notice'] ?? self::PENDING;
             }
 
-            $remote = null;
-            $saving = false;
             try {
                 $remote = $this->client->task($task['reference'], $task['task_id']);
-                if (($remote['status'] ?? '') === 'failed') {
-                    return $this->finish($autoId, ['estado' => 'error', 'mensaje' => 'Kling no pudo crear el video. Revisa las tomas antes de volver a intentarlo.']);
-                }
-                if (($remote['status'] ?? '') === 'succeeded') {
-                    $saving = true;
-                    $output = collect($remote['outputs'] ?? [])->firstWhere('type', 'video');
-                    $image = $this->storeVideo($autoId, $task['reference'], (string) ($output['url'] ?? ''));
-
-                    return $this->finish($autoId, [
-                        'estado' => 'listo', 'mensaje' => 'Video guardado en la galería de esta unidad.',
-                        'video' => ['id' => $image->id, 'url' => $image->url],
-                    ]);
-                }
             } catch (Throwable $error) {
-                // Las excepciones del cliente pueden incluir enlaces firmados. No registrar su contenido.
-                logger()->warning('No se pudo sincronizar el video de Kling.', ['auto' => $autoId, 'error' => $error::class]);
+                logger()->warning('No se pudo consultar Kling.', ['auto' => $autoId, 'error' => $error::class]);
                 $remote = null;
             }
 
-            if (now()->timestamp - $task['started'] > 86400) {
-                return $this->finish($autoId, ['estado' => 'error', 'mensaje' => 'No se pudo completar el video en 24 horas. Verifica la tarea en Kling antes de generar otra.']);
-            }
-
-            $task['failures'] = $remote ? 0 : min(5, ($task['failures'] ?? 0) + 1);
-            $task['next'] = now()->timestamp + 10 * (2 ** $task['failures']);
-            $task['notice'] = $saving ? self::SAVING : ($remote ? self::PENDING : self::CHECKING);
-            $this->save($autoId, $task);
-
-            return $task['notice'];
+            return $this->settle($autoId, $task, $remote);
         }) ?: self::PENDING;
+    }
+
+    private function settle(int $autoId, array $task, ?array $remote): array
+    {
+        if (($remote['status'] ?? '') === 'failed') {
+            return $this->finish($autoId, ['estado' => 'error', 'mensaje' => 'Kling no pudo crear el video. Revisa las tomas antes de volver a intentarlo.']);
+        }
+        $saving = ($remote['status'] ?? '') === 'succeeded';
+        if ($saving) {
+            try {
+                $output = collect($remote['outputs'] ?? [])->firstWhere('type', 'video');
+                $image = $this->storeVideo($autoId, $task['reference'], (string) ($output['url'] ?? ''));
+
+                return $this->finish($autoId, [
+                    'estado' => 'listo', 'mensaje' => 'Video guardado en la galería de esta unidad.',
+                    'video' => ['id' => $image->id, 'url' => $image->url],
+                ]);
+            } catch (Throwable $error) {
+                logger()->warning('No se pudo guardar el video de Kling.', ['auto' => $autoId, 'error' => $error::class]);
+                $remote = null;
+            }
+        }
+
+        if (now()->timestamp - $task['started'] > 86400) {
+            return $this->finish($autoId, self::EXPIRED);
+        }
+
+        $task['failures'] = $remote ? 0 : min(5, ($task['failures'] ?? 0) + 1);
+        $task['next'] = now()->timestamp + 10 * (2 ** $task['failures']);
+        $task['notice'] = $saving ? self::SAVING : ($remote ? self::PENDING : self::CHECKING);
+        $this->save($autoId, $task);
+
+        return $task['notice'];
     }
 
     private function storeVideo(int $autoId, string $reference, string $url): Imagen
@@ -157,12 +312,19 @@ class VideoAutoService
         }
     }
 
-    public function syncPending(): void
+    private function pendingIds(): iterable
     {
         foreach (Storage::disk('local')->files('kling') as $path) {
             if (preg_match('~^kling/(\d+)\.json$~D', $path, $match)) {
-                $this->refresh((int) $match[1]);
+                yield (int) $match[1];
             }
+        }
+    }
+
+    public function syncPending(): void
+    {
+        foreach ($this->pendingIds() as $autoId) {
+            $this->refresh($autoId);
         }
     }
 }

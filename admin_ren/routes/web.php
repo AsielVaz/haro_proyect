@@ -8,6 +8,8 @@ use App\Http\Controllers\GaleriaController;
 use App\Http\Controllers\OperacionController;
 use App\Http\Controllers\VideoAutoController;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [AuthController::class, 'create'])->name('login');
@@ -15,6 +17,16 @@ Route::middleware('guest')->group(function (): void {
 });
 
 Route::middleware('haro.auth')->group(function (): void {
+    // El servidor de desarrollo solo sirve public/. La galería se comparte con el sitio principal.
+    if (app()->environment('local', 'testing')) {
+        Route::get('/cat_autos_img/{name}', function (string $name): BinaryFileResponse {
+            $path = Storage::disk('autos')->path($name);
+            abort_unless(is_file($path) && ! is_link($path), 404);
+
+            return response()->file($path, ['X-Content-Type-Options' => 'nosniff']);
+        })->where('name', '[a-zA-Z0-9_-]+\.(?i:jpe?g|png|webp|mp4|webm)')->name('autos.media.local');
+    }
+
     Route::get('/', DashboardController::class)->name('dashboard');
     Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
     Route::resource('autos', AutoController::class);

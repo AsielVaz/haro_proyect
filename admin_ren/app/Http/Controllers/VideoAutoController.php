@@ -23,7 +23,7 @@ class VideoAutoController extends Controller
             'tomas.*.distinct' => 'No repitas la misma foto.',
         ]);
 
-        return response()->json($this->videos->start($auto, array_map('intval', $data['tomas'])));
+        return response()->json($this->videos->start($auto, array_map('intval', $data['tomas']), (int) $request->session()->get('haro_admin.id')));
     }
 
     public function refresh(Auto $auto): JsonResponse

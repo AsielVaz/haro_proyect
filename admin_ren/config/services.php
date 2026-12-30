@@ -3,6 +3,12 @@
 return [
 
     'kling' => [
+        'driver' => env('KLING_DRIVER', 'api'),
+        'cli_users' => array_map('trim', explode(',', (string) env('KLING_CLI_USERS', ''))),
+        'node' => env('KLING_NODE', 'node'),
+        'cli_script' => env('KLING_CLI_SCRIPT'),
+        'worker_url' => env('KLING_WORKER_URL'),
+        'worker_token' => env('KLING_WORKER_TOKEN'),
         'key' => env('KLING_API_KEY'),
         'media_origin' => env('KLING_MEDIA_ORIGIN'),
     ],
