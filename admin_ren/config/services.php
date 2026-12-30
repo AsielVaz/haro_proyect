@@ -3,7 +3,7 @@
 return [
 
     'kling' => [
-        'driver' => env('KLING_DRIVER', 'api'),
+        'driver' => env('KLING_DRIVER', 'desktop'),
         'cli_users' => array_map('trim', explode(',', (string) env('KLING_CLI_USERS', ''))),
         'node' => env('KLING_NODE', 'node'),
         'cli_script' => env('KLING_CLI_SCRIPT'),

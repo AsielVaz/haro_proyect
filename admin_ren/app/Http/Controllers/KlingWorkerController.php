@@ -9,6 +9,23 @@ use Illuminate\Http\Request;
 
 class KlingWorkerController extends Controller
 {
+    public function desktop(Request $request, VideoAutoService $videos, KlingCli $cli): JsonResponse
+    {
+        abort_unless($cli->desktop() && ($request->secure() || (app()->isLocal() && $request->ip() === '127.0.0.1')), 404);
+        $secret = (string) $request->bearerToken();
+        abort_unless(preg_match('/^[a-f0-9]{64}$/D', $secret), 403);
+        $data = $request->validate([
+            'auto' => ['required', 'integer', 'min:1'],
+            'reference' => ['required', 'uuid'],
+            'action' => ['required', 'in:claim,reserve,report,cancel'],
+            'task_id' => ['nullable', 'string', 'max:4096'],
+            'status' => ['required_if:action,report', 'in:submitted,processing,succeeded,failed,rejected,unknown'],
+            'url' => ['nullable', 'string', 'max:8192'],
+        ]);
+
+        return response()->json($videos->updateLocal($data, $secret))->header('Cache-Control', 'private, no-store');
+    }
+
     public function __invoke(Request $request, VideoAutoService $videos, KlingCli $cli): JsonResponse
     {
         $secret = (string) config('services.kling.worker_token');

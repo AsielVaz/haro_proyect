@@ -6,6 +6,10 @@ if (promo) {
     const submit = promo.querySelector('[data-generate]');
     const problem = promo.querySelector('[data-problem]');
     const progress = promo.querySelector('[data-progress]');
+    const actions = promo.querySelector('[data-device-actions]');
+    const reopen = promo.querySelector('[data-reopen]');
+    const cancel = promo.querySelector('[data-cancel]');
+    let reference;
     const shots = [...dialog.querySelectorAll('[data-shot]')];
     const selected = [];
     let sending = false;
@@ -60,41 +64,54 @@ if (promo) {
         document.querySelector('.cover-library__total').textContent = count + (count === 1 ? ' archivo' : ' archivos');
     }
 
-    function display(state, message) {
+    function display(state, message, result = {}) {
         progress.hidden = false;
         progress.dataset.state = state;
         progress.querySelector('[data-message]').textContent = message;
         progress.querySelector('progress').hidden = state !== 'procesando';
-        choose.disabled = state === 'procesando' || !shots.length;
-        if (state === 'procesando') timer = window.setTimeout(() => request(false), 11000);
+        choose.disabled = state === 'procesando' || !shots.length || promo.dataset.locked === '1';
+        if (actions) {
+            reference = result.reference;
+            reopen.hidden = !result.reopen;
+            cancel.hidden = !result.cancel;
+            actions.hidden = !result.reopen && !result.cancel;
+        }
+        if (state === 'procesando') timer = window.setTimeout(() => request(false), result.cancel ? 4000 : 11000);
     }
 
-    async function request(start) {
+    async function request(start, action = null) {
         if (sending) return;
         clearTimeout(timer);
         sending = true;
         choose.disabled = true;
+        if (actions) reopen.disabled = cancel.disabled = true;
         if (start) {
             problem.hidden = true;
             updateShots();
             dialog.close();
             progress.hidden = false;
             progress.dataset.state = 'procesando';
-            progress.querySelector('[data-message]').textContent = 'Enviando tomas a Kling…';
+            progress.querySelector('[data-message]').textContent = promo.dataset.desktop ? 'Preparando el enlace a Kling…' : 'Enviando tomas a Kling…';
             progress.querySelector('progress').hidden = false;
         }
         try {
-            const response = await fetch(start ? promo.dataset.start : promo.dataset.refresh, {
+            const url = action ? promo.dataset.desktop : start ? promo.dataset.start : promo.dataset.refresh;
+            const data = action ? { action, reference } : start ? { tomas: selected.map(button => Number(button.dataset.shot)) } : {};
+            const response = await fetch(url, {
                 method: 'POST',
                 headers: {
                     Accept: 'application/json',
                     'Content-Type': 'application/json',
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
                 },
-                body: JSON.stringify(start ? { tomas: selected.map(button => Number(button.dataset.shot)) } : {}),
+                body: JSON.stringify(data),
             });
-            if (response.redirected || [401, 403, 419].includes(response.status)) {
+            if (response.redirected || [401, 419].includes(response.status)) {
                 display('error', 'Tu sesión caducó. Vuelve a iniciar sesión para consultar el video.');
+                return;
+            }
+            if (response.status === 403) {
+                display('error', 'Tu usuario no tiene permiso para gestionar este pedido de Kling.');
                 return;
             }
             if (response.status === 429) {
@@ -115,15 +132,21 @@ if (promo) {
                 showVideo(result.video);
                 selected.length = 0;
             }
-            display(result.estado, result.mensaje);
+            display(result.estado, result.mensaje, result);
+            if ((start || action === 'open') && /^harokling:\/\/video\/(web|local)\/\d+\/[a-f0-9-]{36}\/[a-f0-9]{64}$/.test(result.open)) {
+                window.location.assign(result.open);
+            }
         } catch {
             display('procesando', 'Se interrumpió la conexión. Volveremos a consultar el estado sin generar otro video.');
         } finally {
             sending = false;
+            if (actions) reopen.disabled = cancel.disabled = false;
             updateShots();
         }
     }
 
     submit.addEventListener('click', () => request(true));
+    reopen?.addEventListener('click', () => request(false, 'open'));
+    cancel?.addEventListener('click', () => request(false, 'cancel'));
     if (promo.dataset.pending === '1') request(false);
 }

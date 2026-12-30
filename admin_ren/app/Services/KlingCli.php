@@ -18,9 +18,16 @@ class KlingCli
         return config('services.kling.driver') === 'cli';
     }
 
+    public function desktop(): bool
+    {
+        return config('services.kling.driver') === 'desktop';
+    }
+
     public function authorized(int $userId): bool
     {
-        return $userId > 0 && in_array((string) $userId, config('services.kling.cli_users'), true);
+        $users = config('services.kling.cli_users');
+
+        return $userId > 0 && (($this->desktop() && $users === ['']) || in_array((string) $userId, $users, true));
     }
 
     private function run(array $arguments, int $timeout, array $environment = []): ProcessResult

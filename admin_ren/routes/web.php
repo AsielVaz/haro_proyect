@@ -17,6 +17,9 @@ Route::middleware('guest')->group(function (): void {
 });
 
 Route::middleware('haro.auth')->group(function (): void {
+    Route::get('/kling/conector', fn (): BinaryFileResponse => response()->download(
+        resource_path('js/haro-kling.cjs'), 'haro-kling.cjs', ['Content-Type' => 'application/octet-stream', 'X-Content-Type-Options' => 'nosniff']
+    ))->name('kling.download');
     // El servidor de desarrollo solo sirve public/. La galería se comparte con el sitio principal.
     if (app()->environment('local', 'testing')) {
         Route::get('/cat_autos_img/{name}', function (string $name): BinaryFileResponse {
@@ -37,6 +40,7 @@ Route::middleware('haro.auth')->group(function (): void {
     Route::get('/autos/{auto}/qr', [AutoController::class, 'qr'])->name('autos.qr');
     Route::post('/autos/{auto}/video', [VideoAutoController::class, 'store'])->middleware('throttle:6,1')->name('autos.video.store');
     Route::post('/autos/{auto}/video/estado', [VideoAutoController::class, 'refresh'])->name('autos.video.refresh');
+    Route::post('/autos/{auto}/video/equipo', [VideoAutoController::class, 'desktop'])->middleware('throttle:12,1')->name('autos.video.desktop');
     Route::patch('/autos/{auto}/portada/{imagen}', [AutoController::class, 'setCover'])->name('autos.cover');
 
     Route::get('/galeria', [GaleriaController::class, 'index'])->name('galeria.index');

@@ -68,6 +68,83 @@ class VideoAutoControllerTest extends TestCase
         Process::preventStrayProcesses();
     }
 
+    private function desktopOrder(): array
+    {
+        $this->localPanel();
+        config(['services.kling.driver' => 'desktop', 'services.kling.key' => 'never-use-the-api']);
+        $start = $this->start([$this->photo()])->assertOk()->assertJsonPath('cancel', true)->json();
+        $this->assertStringStartsWith('harokling://video/web/1/'.$start['reference'].'/', $start['open']);
+
+        return [['auto' => $this->auto->id, 'reference' => $start['reference']], basename($start['open'])];
+    }
+
+    public function test_desktop_redeems_only_once_and_does_not_submit_another_video_after_reopening(): void
+    {
+        Http::fake([self::RESULT => Http::response($this->mp4())]);
+        Process::fake();
+        [$key, $ticket] = $this->desktopOrder();
+        $endpoint = 'https://localhost/api/kling/equipo';
+        $control = route('autos.video.desktop', $this->auto);
+        $claim = $key + ['action' => 'claim'];
+        $reserve = $key + ['action' => 'reserve'];
+
+        $this->withToken($ticket)->postJson('http://localhost/api/kling/equipo', $claim)->assertNotFound();
+        $this->withToken(str_repeat('0', 64))->postJson($endpoint, $claim)->assertForbidden();
+        $job = $this->withToken($ticket)->postJson($endpoint, $claim)->assertOk()
+            ->assertJsonPath('image', base64_encode(Storage::disk('autos')->get('foto.png')))->assertJsonMissingPath('file')->json();
+        $this->postJson($endpoint, $claim)->assertForbidden();
+        $this->postJson($endpoint, $reserve)->assertForbidden();
+        $this->withToken($job['session'])->postJson($endpoint, $reserve)->assertJsonPath('ok', true);
+        $this->postJson($endpoint, $reserve)->assertJsonPath('ok', false);
+        $this->postJson($control, $key + ['action' => 'cancel'])->assertConflict();
+        $this->postJson($endpoint, $key + ['action' => 'report', 'status' => 'submitted', 'task_id' => 'cli-8'])->assertJsonPath('ok', true);
+        $this->poll()->assertJsonPath('reopen', false)->assertJsonPath('cancel', false)->assertJsonMissingPath('open');
+        $this->travel(3)->minutes();
+        $again = $this->postJson($control, $key + ['action' => 'open'])->assertOk()->json('open');
+        $newSession = $this->withToken(basename($again))->postJson($endpoint, $claim)
+            ->assertJsonPath('task_id', 'cli-8')->assertJsonMissingPath('prompt')->assertJsonMissingPath('image')->json('session');
+        $report = $key + ['action' => 'report', 'status' => 'succeeded', 'task_id' => 'cli-8', 'url' => self::RESULT];
+        $this->withToken($job['session'])->postJson($endpoint, $report)->assertForbidden();
+        $this->withToken($newSession)->postJson($endpoint, $report)->assertJsonPath('estado', 'listo');
+        $this->postJson($endpoint, $report)->assertJsonPath('ok', false);
+        $this->poll()->assertJsonPath('estado', 'listo');
+        $this->assertDatabaseCount('imagen', 2);
+        Process::assertNothingRan();
+        Http::assertSentCount(1);
+    }
+
+    public function test_expired_desktop_link_is_rejected_with_410_and_only_the_owner_can_reopen_or_cancel(): void
+    {
+        [$key, $ticket] = $this->desktopOrder();
+        $endpoint = 'https://localhost/api/kling/equipo';
+        $control = route('autos.video.desktop', $this->auto);
+        $this->travel(6)->minutes();
+        $this->withToken($ticket)->postJson($endpoint, $key + ['action' => 'claim'])->assertGone();
+        $this->login();
+        config(['services.kling.cli_users' => ['1', '2']]);
+        $this->postJson($control, $key + ['action' => 'open'])->assertForbidden();
+        $this->postJson($control, $key + ['action' => 'cancel'])->assertForbidden();
+        $this->poll()->assertJsonMissingPath('reference');
+        $this->withSession(['haro_admin.id' => 1]);
+        $this->postJson($control, $key + ['action' => 'cancel'])->assertJsonPath('estado', 'inactivo');
+        $this->postJson($endpoint, $key + ['action' => 'claim'])->assertJsonPath('ok', false);
+        $this->assertEmpty(Storage::disk('local')->files('kling'));
+        Http::assertNothingSent();
+    }
+
+    public function test_desktop_can_cancel_before_charging_and_panel_users_can_download_the_connector(): void
+    {
+        $this->get(route('kling.download'))->assertRedirectToRoute('login');
+        [$key, $ticket] = $this->desktopOrder();
+        $this->get(route('kling.download'))->assertDownload('haro-kling.cjs');
+        $endpoint = 'https://localhost/api/kling/equipo';
+        $session = $this->withToken($ticket)->postJson($endpoint, $key + ['action' => 'claim'])->json('session');
+        $this->withToken($session)->postJson($endpoint, $key + ['action' => 'cancel'])->assertJsonPath('ok', true);
+        $this->poll()->assertJsonPath('estado', 'inactivo');
+        $this->assertDatabaseCount('imagen', 1);
+        Http::assertNothingSent();
+    }
+
     public function test_cli_denies_a_panel_user_without_credit_permission_with_403(): void
     {
         $this->localPanel();

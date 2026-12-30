@@ -23,11 +23,20 @@ class VideoAutoController extends Controller
             'tomas.*.distinct' => 'No repitas la misma foto.',
         ]);
 
-        return response()->json($this->videos->start($auto, array_map('intval', $data['tomas']), (int) $request->session()->get('haro_admin.id')));
+        return response()->json($this->videos->start($auto, array_map('intval', $data['tomas']), (int) $request->session()->get('haro_admin.id')))
+            ->header('Cache-Control', 'private, no-store');
     }
 
-    public function refresh(Auto $auto): JsonResponse
+    public function refresh(Request $request, Auto $auto): JsonResponse
     {
-        return response()->json($this->videos->refresh($auto->id));
+        return response()->json($this->videos->refresh($auto->id, (int) $request->session()->get('haro_admin.id')));
+    }
+
+    public function desktop(Request $request, Auto $auto): JsonResponse
+    {
+        $data = $request->validate(['action' => 'required|in:open,cancel', 'reference' => 'required|uuid']);
+
+        return response()->json($this->videos->desktop($auto->id, (int) $request->session()->get('haro_admin.id'), $data))
+            ->header('Cache-Control', 'private, no-store');
     }
 }
