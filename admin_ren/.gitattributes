@@ -2,6 +2,7 @@
 
 /resources/HaroKling-Setup.exe binary
 /resources/HaroKling-macOS.zip binary
+/resources/HaroKling-macOS.zip.p7s binary
 
 *.blade.php diff=html
 *.css diff=css

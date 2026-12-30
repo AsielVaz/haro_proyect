@@ -14,8 +14,10 @@ using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Haro Kling")]
-[assembly: AssemblyCompany("Haro Seminuevos")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyCompany("efficientdata.llc")]
+[assembly: AssemblyProduct("Haro Kling")]
+[assembly: AssemblyDescription("Instalador y conector de video de Haro Kling")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 class HaroKling
 {
@@ -60,10 +62,12 @@ class HaroKling
     <StackPanel Background='White'>
         <StackPanel Margin='28,25,28,22'>
             <StackPanel Orientation='Horizontal'>
-                <Border Width='38' Height='38' Background='#C91528' CornerRadius='10'>
-                    <Path Data='M 0,0 L 13,8 L 0,16 Z' Margin='3,0,0,0' Fill='White' HorizontalAlignment='Center' VerticalAlignment='Center'/>
-                </Border>
-                <TextBlock VerticalAlignment='Center' Margin='12,0,0,0' FontWeight='Bold' FontSize='17'>Haro Kling</TextBlock>
+                <Image Name='logo' Width='46' Height='48' Stretch='Uniform'
+                       RenderOptions.BitmapScalingMode='HighQuality' AutomationProperties.Name='efficientdata.llc'/>
+                <StackPanel Margin='12,0,0,0' VerticalAlignment='Center'>
+                    <TextBlock FontWeight='Bold' FontSize='18'>Haro Kling</TextBlock>
+                    <TextBlock Foreground='#455C74' FontSize='13'>efficientdata.llc</TextBlock>
+                </StackPanel>
             </StackPanel>
             <TextBlock Name='heading' Margin='0,20,0,6' TextWrapping='Wrap' FontWeight='SemiBold' FontSize='23'/>
             <TextBlock Name='detail' MinHeight='48' LineHeight='22' Foreground='#44536C' TextWrapping='Wrap'/>
@@ -72,7 +76,7 @@ class HaroKling
                     <ControlTemplate TargetType='ProgressBar'>
                         <Grid ClipToBounds='True'>
                             <Border CornerRadius='2.5' Background='#E7EBF1'/>
-                            <Border Name='pulse' CornerRadius='2.5' Width='112' Background='#C91528' HorizontalAlignment='Left'>
+                            <Border Name='pulse' CornerRadius='2.5' Width='112' Background='#2089E1' HorizontalAlignment='Left'>
                                 <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
                             </Border>
                         </Grid>
@@ -97,7 +101,7 @@ class HaroKling
         <Border Background='#F7F9FC' BorderBrush='#E3E9F1' BorderThickness='0,1,0,0' Padding='24,15'>
             <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
                 <Button Name='back' Background='White' Foreground='#253550' BorderBrush='#CDD6E3'>Cancelar</Button>
-                <Button Name='action' Background='#C91528' Foreground='White' BorderBrush='#C91528'/>
+                <Button Name='action' Background='#0869B9' Foreground='White' BorderBrush='#0869B9'/>
             </StackPanel>
         </Border>
     </StackPanel>
@@ -251,6 +255,9 @@ class HaroKling
             try { return Install() ? 0 : 1; } catch (Exception) { return 2; }
         }
         window = (Window)XamlReader.Parse(View);
+        using (var logo = Assembly.GetExecutingAssembly().GetManifestResourceStream("publisher.png")) {
+            ((Image)window.FindName("logo")).Source = BitmapFrame.Create(logo, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        }
         action = (Button)window.FindName("action");
         back = (Button)window.FindName("back");
         loader = (ProgressBar)window.FindName("loader");

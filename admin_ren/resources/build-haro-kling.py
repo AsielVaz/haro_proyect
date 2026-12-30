@@ -1,5 +1,8 @@
 """Build Haro Kling from the repository. Python 3.11+, Pillow, Windows .NET Framework 4.8.
 For a universal Mac build set ZIG (0.14.1) and RCODESIGN (0.29.0) or use Xcode on macOS.
+Set HARO_SIGNING_THUMBPRINT to the Windows code signing certificate's thumbprint and
+SIGNTOOL_EXE if SignTool is not on PATH. Use APPLE_IDENTITY on macOS. Cross builds
+use an ad-hoc app signature and a separate publisher signature over the entire ZIP.
 """
 import os
 import plistlib
@@ -11,29 +14,36 @@ import zipfile
 from pathlib import Path
 from shutil import copyfile
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 root = Path(__file__).resolve().parent
 connector = root / 'js/haro-kling.cjs'
+logo = root / 'efficientdata.png'
 
 
 def run(*args):
     subprocess.run(args, check=True)
 
 
+def sign_windows(file, *options):
+    run(os.environ.get('SIGNTOOL_EXE', 'signtool.exe'), 'sign', '/fd', 'SHA256', '/s', 'My',
+        '/sha1', os.environ['HARO_SIGNING_THUMBPRINT'], *options, file)
+
+
 def icon():
-    canvas = Image.new('RGBA', (1024, 1024))
-    draw = ImageDraw.Draw(canvas)
-    draw.rounded_rectangle((64, 64, 960, 960), radius=224, fill='#c91528')
-    draw.polygon([(397, 305), (742, 512), (397, 719)], fill='white')
-    return canvas
+    # ICO and ICNS require square frames. Keep the full logo and its aspect ratio.
+    with Image.open(logo) as source:
+        side = max(source.size)
+        canvas = Image.new('RGBA', (side, side))
+        canvas.paste(source, ((side - source.width) // 2, (side - source.height) // 2))
+        return canvas
 
 
 def windows(temp, preview=False):
     fx = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319'
     ico = temp / 'HaroKling.ico'
     icon().save(ico)
-    output = root / 'HaroKling-Setup.exe'
+    output = temp / 'HaroKling-Setup.exe'
     opts = []
     if preview:
         opts = ['/define:PREVIEW']
@@ -41,11 +51,14 @@ def windows(temp, preview=False):
     run(fx / 'csc.exe', '/nologo', '/target:winexe', '/optimize+', '/codepage:65001',
         *(f'/r:{fx}/WPF/{dll}.dll' for dll in ('WindowsBase', 'PresentationCore', 'PresentationFramework')),
         '/r:System.Xaml.dll', '/r:System.Web.Extensions.dll', f'/resource:{connector},connector',
-        f'/win32icon:{ico}', *opts, f'/out:{output}', root / 'HaroKling.cs')
+        f'/resource:{logo},publisher.png', f'/win32icon:{ico}', *opts, f'/out:{output}', root / 'HaroKling.cs')
     if preview:
         target = Path(sys.argv[2]).resolve()
         target.mkdir(parents=True, exist_ok=True)
         run(output, '--render', target)
+    else:
+        sign_windows(output, '/d', 'Haro Kling')
+        copyfile(output, root / output.name)
 
 
 def darwin_libraries(tmp):
@@ -143,7 +156,8 @@ def mac(temp):
     icon().save(resources / 'HaroKling.icns')
     info = dict(CFBundleDisplayName='Haro Kling', CFBundleName='Haro Kling',
                 CFBundleIdentifier='mx.seminuevosharo.haro-kling', CFBundleExecutable='HaroKling',
-                CFBundlePackageType='APPL', CFBundleShortVersionString='1.1', CFBundleVersion='2',
+                CFBundlePackageType='APPL', CFBundleShortVersionString='1.2', CFBundleVersion='3',
+                CFBundleGetInfoString='Haro Kling 1.2 · efficientdata.llc',
                 CFBundleIconFile='HaroKling.icns', CFBundleDevelopmentRegion='es', LSMinimumSystemVersion='13.0',
                 NSHighResolutionCapable=True, CFBundleURLTypes=[dict(CFBundleURLName='Haro Kling',
                 CFBundleTypeRole='Viewer', CFBundleURLSchemes=['harokling'])])
@@ -151,20 +165,27 @@ def mac(temp):
     mac_executable(temp, binary)
     binary.chmod(0o755)
     if sys.platform == 'darwin':
-        run('codesign', '--force', '--sign', os.environ.get('APPLE_IDENTITY', '-'), app)
+        run('codesign', '--force', '--sign', os.environ['APPLE_IDENTITY'], '--options', 'runtime', '--timestamp', app)
         run('codesign', '--verify', '--strict', app)
     else:
         tool = os.environ.get('RCODESIGN', 'rcodesign')
         run(tool, 'sign', app)
-        # Ad-hoc bundles have no CMS certificate. Check the signed code pages directly.
         verify_adhoc(binary)
-    with zipfile.ZipFile(root / 'HaroKling-macOS.zip', 'w') as archive:
+    output = temp / 'HaroKling-macOS.zip'
+    with zipfile.ZipFile(output, 'w') as archive:
         for file in sorted(app.rglob('*')):
             if file.is_file():
                 entry = zipfile.ZipInfo(file.relative_to(temp).as_posix())
                 entry.create_system = 3
                 entry.external_attr = (0o100755 if file == binary else 0o100644) << 16
                 archive.writestr(entry, file.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+    signature = root / (output.name + '.p7s')
+    if sys.platform == 'win32':
+        sign_windows(output, '/p7', temp, '/p7co', '1.2.840.113549.1.7.1', '/p7ce', 'Pkcs7DetachedSignedData')
+        copyfile(temp / (output.name + '.p7'), signature)
+    else:
+        signature.unlink(missing_ok=True)
+    copyfile(output, root / output.name)
 
 
 if __name__ == '__main__':
