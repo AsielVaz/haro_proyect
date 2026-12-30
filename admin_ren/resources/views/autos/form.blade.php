@@ -24,7 +24,11 @@
     <x-media-upload />
 </section>
 
-@if($auto && $auto->imagenes->isNotEmpty())
+@if($auto && (!$auto->vendido || $videoPendiente))
+    @include('autos.video')
+@endif
+
+@if($auto && ($auto->imagenes->isNotEmpty() || $videoPendiente))
 <section class="panel cover-library" aria-labelledby="cover-library-title">
     <div class="panel-heading">
         <div class="cover-library__heading"><span class="cover-library__icon"><x-icon name="image" /></span><div><p class="eyebrow">Archivos asignados</p><h3 id="cover-library-title">Galería de la unidad</h3></div></div>
@@ -34,15 +38,7 @@
     <div class="cover-library__grid">
         @foreach($auto->imagenes as $image)
             @if($image->isVideo())
-                <article class="cover-card">
-                    <div class="cover-card__photo">
-                        <video class="size-full bg-slate-950 object-contain" controls playsinline preload="none" src="{{ $image->url }}" aria-label="Video #{{ $image->id }}"></video>
-                    </div>
-                    <div class="cover-card__body">
-                        <div class="cover-card__meta"><span>Video #{{ $image->id }}</span><x-icon name="video" /></div>
-                        <span class="cover-card__active">{{ $loop->first ? 'Primero en la ficha' : 'Video de la unidad' }}</span>
-                    </div>
-                </article>
+                <x-auto-video :image="$image" :first="$loop->first" />
                 @continue
             @endif
             <article class="cover-card {{ $auto->imagen === $image->url ? 'is-current' : '' }}">

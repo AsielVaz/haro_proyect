@@ -1,3 +1,5 @@
+import './auto-video';
+
 const sidebar = document.querySelector('#sidebar');
 const overlay = document.querySelector('[data-sidebar-overlay]');
 const sidebarToggle = document.querySelector('[data-sidebar-toggle]');

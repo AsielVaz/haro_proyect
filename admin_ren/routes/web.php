@@ -6,6 +6,7 @@ use App\Http\Controllers\CatalogoController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GaleriaController;
 use App\Http\Controllers\OperacionController;
+use App\Http\Controllers\VideoAutoController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function (): void {
@@ -22,6 +23,8 @@ Route::middleware('haro.auth')->group(function (): void {
     Route::patch('/autos/{auto}/renovar', [AutoController::class, 'renew'])->name('autos.renew');
     Route::patch('/autos/{auto}/recuperar', [AutoController::class, 'restore'])->name('autos.restore');
     Route::get('/autos/{auto}/qr', [AutoController::class, 'qr'])->name('autos.qr');
+    Route::post('/autos/{auto}/video', [VideoAutoController::class, 'store'])->middleware('throttle:6,1')->name('autos.video.store');
+    Route::post('/autos/{auto}/video/estado', [VideoAutoController::class, 'refresh'])->name('autos.video.refresh');
     Route::patch('/autos/{auto}/portada/{imagen}', [AutoController::class, 'setCover'])->name('autos.cover');
 
     Route::get('/galeria', [GaleriaController::class, 'index'])->name('galeria.index');

@@ -13,6 +13,7 @@ use App\Models\Modelo;
 use App\Models\Transmision;
 use App\Services\AutoMedia;
 use App\Services\AutoQrLabelService;
+use App\Services\VideoAutoService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -80,9 +81,9 @@ class AutoController extends Controller
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(Auto $auto): View
+    public function edit(Auto $auto, VideoAutoService $videos): View
     {
-        return view('autos.form', $this->formData($auto));
+        return view('autos.form', $this->formData($auto) + ['videoPendiente' => $videos->pending($auto->id)]);
     }
 
     /**
@@ -190,7 +191,8 @@ class AutoController extends Controller
     {
         if ($auto) {
             $auto->load(['imagenes' => fn ($query) => $query->orderBy('id'), 'marca', 'modelo']);
-            $auto->setRelation('imagenes', $auto->imagenes->sortByDesc->isVideo()->values());
+            $auto->setRelation('imagenes', $auto->imagenes
+                ->sortByDesc(fn (Imagen $item) => $item->isVideo() ? $item->id : 0)->values());
         }
 
         return ['auto' => $auto, 'marcas' => Marca::orderBy('marca')->get(), 'modelos' => Modelo::orderBy('modelo')->get(), 'transmisiones' => Transmision::orderBy('transmision')->get(), 'interiores' => Interior::orderBy('interior')->get(), 'clientes' => ClienteBanca::orderBy('nombre')->get(), 'almacenes' => Almacen::orderBy('des_gen')->get(), 'galeria' => Imagen::where('id_auto', 0)->orderByDesc('id')->limit(80)->get()];

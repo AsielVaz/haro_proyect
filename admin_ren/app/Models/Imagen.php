@@ -27,4 +27,10 @@ class Imagen extends Model
     {
         return (bool) preg_match('/\.(mp4|webm)(?:[?#]|$)/i', $this->url);
     }
+
+    public function klingPhoto(): ?string
+    {
+        return preg_match('~^/cat_autos_img/([a-zA-Z0-9_-]+\.(?:jpe?g|png))$~iD', $this->url, $matches)
+            ? $matches[1] : null;
+    }
 }

@@ -2,6 +2,11 @@
 
 return [
 
+    'kling' => [
+        'key' => env('KLING_API_KEY'),
+        'media_origin' => env('KLING_MEDIA_ORIGIN'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services

@@ -28,7 +28,7 @@ if ($auto->id === 0) {
 }
 
 $medios = $auto->imagenes;
-usort($medios, static fn (Imagen $a, Imagen $b) => $b->esVideo() <=> $a->esVideo());
+usort($medios, static fn (Imagen $a, Imagen $b) => ($b->esVideo() ? (int) $b->id + 1 : 0) <=> ($a->esVideo() ? (int) $a->id + 1 : 0));
 if (!$medios) {
   $foto = new Imagen();
   $foto->url = 'assets/media/content/b-goods/main-slider/main/1.jpg';
