@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AutoMedia;
 use App\Services\KlingCli;
 use App\Services\VideoAutoService;
 use Illuminate\Http\JsonResponse;
@@ -18,9 +19,10 @@ class KlingWorkerController extends Controller
             'auto' => ['required', 'integer', 'min:1'],
             'reference' => ['required', 'uuid'],
             'action' => ['required', 'in:claim,reserve,report,cancel'],
-            'task_id' => ['nullable', 'string', 'max:4096'],
+            'clip' => ['sometimes', 'string', 'max:32'],
+            'task_id' => ['required_if:status,succeeded', 'nullable', 'string', 'max:4096'],
             'status' => ['required_if:action,report', 'in:submitted,processing,succeeded,failed,rejected,unknown'],
-            'url' => ['nullable', 'string', 'max:8192'],
+            'video' => ['exclude_unless:status,succeeded', 'bail', 'required', 'file', 'max:'.(AutoMedia::VIDEO_MB * 1024), 'mimetypes:video/mp4'],
         ]);
 
         return response()->json($videos->updateLocal($data, $secret))->header('Cache-Control', 'private, no-store');

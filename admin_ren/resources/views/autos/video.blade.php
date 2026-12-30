@@ -14,7 +14,7 @@
             <span class="cover-library__icon"><x-icon name="video" /></span>
             <div>
                 <h3 class="text-lg font-bold tracking-tight text-slate-900" id="promo-title">Video promocional</h3>
-                <p class="text-sm text-slate-600">Kling 4.5 Preview · 10 s · 480p</p>
+                <p class="text-sm text-slate-600">Kling 4.5 Preview · {{ $desktop ? '9 s finales' : '10 s' }} · 480p</p>
             </div>
         </div>
         <button type="button" class="btn-secondary" data-choose aria-haspopup="dialog" @disabled($tomas->isEmpty() || $auto->vendido || $videoPendiente || !$autorizado)>
@@ -81,7 +81,14 @@
                 <strong class="text-sm" aria-live="polite" data-count>0 de 6 tomas</strong>
                 <button type="button" class="btn-primary" data-generate disabled><x-icon name="video" /> {{ $desktop ? 'Abrir Kling' : 'Generar video' }}</button>
             </div>
-            <p class="mt-3 text-xs leading-5 text-slate-600">Kling 4.5 Preview · 10 s · 480p · Horizontal. {{ $desktop ? 'Confirma en esta computadora para usar los créditos de tu cuenta de Kling.' : ($kling->enabled() ? 'Usa créditos de la cuenta de Kling conectada al procesador.' : 'Consume saldo de la API.') }} El video se guardará al inicio de la galería.</p>
+            <p class="mt-3 text-xs leading-5 text-slate-600">
+                Kling 4.5 Preview · 10 s · 480p · Horizontal.
+                @if($desktop)
+                    Confirma en esta computadora el uso de créditos. Haro quitará el primer segundo y guardará los 9 s restantes al inicio de la galería.
+                @else
+                    {{ $kling->enabled() ? 'Usa créditos de la cuenta de Kling conectada al procesador.' : 'Consume saldo de la API.' }} El video se guardará al inicio de la galería.
+                @endif
+            </p>
             @if(!$autorizado || $auto->vendido)
                 <p class="mt-2 text-sm text-amber-900" data-no-key>La generación está deshabilitada para esta unidad o usuario.</p>
             @elseif(!$desktop && !$kling->enabled() && blank(config('services.kling.key')))

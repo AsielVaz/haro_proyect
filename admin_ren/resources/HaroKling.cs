@@ -15,7 +15,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Haro Kling")]
 [assembly: AssemblyCompany("Haro Seminuevos")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 class HaroKling
 {
@@ -25,7 +25,7 @@ class HaroKling
     static readonly string Installed = Path.Combine(Home, "HaroKling.exe");
     static readonly string Self = Assembly.GetExecutingAssembly().Location;
     const string Ready = "Vuelve a Haro, selecciona las fotos del auto y pulsa «Abrir Kling».";
-    const string Starting = "Instala el conector para crear videos desde Haro. Descargaremos Node.js y Kling CLI solo para tu usuario.";
+    const string Starting = "Para crear y recortar videos desde Haro, instalaremos Node.js, Kling CLI y FFmpeg solo para tu usuario.";
     const string Failed = "Comprueba tu conexión y vuelve a ejecutar el instalador de Haro Kling.";
 
     const string View = @"
@@ -266,7 +266,7 @@ class HaroKling
                 SaveFrame(args[1], "instalar");
                 using (var responses = new MemoryStream()) {
                     input = new StreamWriter(responses, new UTF8Encoding(false)) { AutoFlush = true };
-                    Show("ask", "Video del auto #72", "Kling 4.5 Preview  ·  10 s  ·  480p  ·  Horizontal\nSe usarán créditos de tu cuenta de Kling.", "Generar video");
+                    Show("ask", "Video del auto #72", "Kling 4.5 Preview  ·  9 s finales  ·  480p  ·  Horizontal\nSe usarán créditos de tu cuenta de Kling.", "Generar video");
                     SaveFrame(args[1], "confirmar");
                     back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Show("cancel", "Pedido cancelado", "Cancelado sin gastar créditos.");

@@ -124,7 +124,7 @@ enum Stage { Install, Busy, Ask, Finished };
     [view addSubview:action];
     [view addSubview:cancel];
     [self display:@{@"kind":@"install", @"title":@"Instalar en este equipo", @"button":@"Instalar",
-        @"detail":@"Instala el conector para crear videos desde Haro. Descargaremos Node.js y Kling CLI solo para tu usuario."}];
+        @"detail":@"Para crear y recortar videos desde Haro, instalaremos Node.js, Kling CLI y FFmpeg solo para tu usuario."}];
 }
 
 - (void)send:(NSDictionary *)notice {

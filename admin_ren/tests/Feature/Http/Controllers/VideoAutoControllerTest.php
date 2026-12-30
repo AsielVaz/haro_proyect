@@ -7,6 +7,7 @@ use App\Models\Imagen;
 use App\Models\UsuarioHaro;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
@@ -80,17 +81,19 @@ class VideoAutoControllerTest extends TestCase
 
     public function test_desktop_redeems_only_once_and_does_not_submit_another_video_after_reopening(): void
     {
-        Http::fake([self::RESULT => Http::response($this->mp4())]);
         Process::fake();
         [$key, $ticket] = $this->desktopOrder();
         $endpoint = 'https://localhost/api/kling/equipo';
         $control = route('autos.video.desktop', $this->auto);
-        $claim = $key + ['action' => 'claim'];
+        $claim = $key + ['action' => 'claim', 'clip' => 'trim-1s'];
         $reserve = $key + ['action' => 'reserve'];
 
         $this->withToken($ticket)->postJson('http://localhost/api/kling/equipo', $claim)->assertNotFound();
         $this->withToken(str_repeat('0', 64))->postJson($endpoint, $claim)->assertForbidden();
+        $this->withToken($ticket)->postJson($endpoint, $key + ['action' => 'claim'])->assertJsonPath('ok', false);
+        $this->assertStringContainsString('Actualiza Haro Kling', $this->poll()->json('mensaje'));
         $job = $this->withToken($ticket)->postJson($endpoint, $claim)->assertOk()
+            ->assertJsonPath('clip', 'trim-1s')
             ->assertJsonPath('image', base64_encode(Storage::disk('autos')->get('foto.png')))->assertJsonMissingPath('file')->json();
         $this->postJson($endpoint, $claim)->assertForbidden();
         $this->postJson($endpoint, $reserve)->assertForbidden();
@@ -103,14 +106,19 @@ class VideoAutoControllerTest extends TestCase
         $again = $this->postJson($control, $key + ['action' => 'open'])->assertOk()->json('open');
         $newSession = $this->withToken(basename($again))->postJson($endpoint, $claim)
             ->assertJsonPath('task_id', 'cli-8')->assertJsonMissingPath('prompt')->assertJsonMissingPath('image')->json('session');
-        $report = $key + ['action' => 'report', 'status' => 'succeeded', 'task_id' => 'cli-8', 'url' => self::RESULT];
-        $this->withToken($job['session'])->postJson($endpoint, $report)->assertForbidden();
-        $this->withToken($newSession)->postJson($endpoint, $report)->assertJsonPath('estado', 'listo');
-        $this->postJson($endpoint, $report)->assertJsonPath('ok', false);
+        $report = $key + ['action' => 'report', 'status' => 'succeeded', 'task_id' => 'cli-8'];
+        $this->withToken($newSession)->postJson($endpoint, $report + ['url' => self::RESULT])->assertJsonValidationErrors('video');
+        $this->postJson($endpoint, $report + ['video' => UploadedFile::fake()->createWithContent('video.mp4', 'invalido')])
+            ->assertJsonValidationErrors('video');
+        $upload = fn (): array => $report + ['video' => UploadedFile::fake()->createWithContent('video.mp4', $this->mp4())->mimeType('video/mp4')];
+        $this->withToken($job['session'])->post($endpoint, $upload())->assertForbidden();
+        $this->withToken($newSession)->post($endpoint, $upload())->assertJsonPath('estado', 'listo');
+        $this->post($endpoint, $upload())->assertJsonPath('ok', false);
         $this->poll()->assertJsonPath('estado', 'listo');
+        $this->assertSame($this->mp4(), Storage::disk('autos')->get('kling_'.$key['reference'].'.mp4'));
         $this->assertDatabaseCount('imagen', 2);
         Process::assertNothingRan();
-        Http::assertSentCount(1);
+        Http::assertNothingSent();
     }
 
     public function test_expired_desktop_link_is_rejected_with_410_and_only_the_owner_can_reopen_or_cancel(): void
@@ -143,7 +151,7 @@ class VideoAutoControllerTest extends TestCase
         $this->get(route('kling.installer', 'mac'))->assertDownload('HaroKling-macOS.zip');
         $this->get('/kling/instalador/otro')->assertNotFound();
         $endpoint = 'https://localhost/api/kling/equipo';
-        $session = $this->withToken($ticket)->postJson($endpoint, $key + ['action' => 'claim'])->json('session');
+        $session = $this->withToken($ticket)->postJson($endpoint, $key + ['action' => 'claim', 'clip' => 'trim-1s'])->json('session');
         $this->withToken($session)->postJson($endpoint, $key + ['action' => 'cancel'])->assertJsonPath('ok', true);
         $this->poll()->assertJsonPath('estado', 'inactivo');
         $this->assertDatabaseCount('imagen', 1);

@@ -143,7 +143,7 @@ def mac(temp):
     icon().save(resources / 'HaroKling.icns')
     info = dict(CFBundleDisplayName='Haro Kling', CFBundleName='Haro Kling',
                 CFBundleIdentifier='mx.seminuevosharo.haro-kling', CFBundleExecutable='HaroKling',
-                CFBundlePackageType='APPL', CFBundleShortVersionString='1.0', CFBundleVersion='1',
+                CFBundlePackageType='APPL', CFBundleShortVersionString='1.1', CFBundleVersion='2',
                 CFBundleIconFile='HaroKling.icns', CFBundleDevelopmentRegion='es', LSMinimumSystemVersion='13.0',
                 NSHighResolutionCapable=True, CFBundleURLTypes=[dict(CFBundleURLName='Haro Kling',
                 CFBundleTypeRole='Viewer', CFBundleURLSchemes=['harokling'])])

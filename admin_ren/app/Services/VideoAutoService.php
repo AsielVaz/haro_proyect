@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Auto;
 use App\Models\Imagen;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -253,6 +254,12 @@ class VideoAutoService
                 $task['contact'] = now()->timestamp;
                 if ($claim) {
                     abort_if($task['ticket_expires'] <= now()->timestamp, 410);
+                    if (($data['clip'] ?? null) !== 'trim-1s') {
+                        $task['notice'] = ['estado' => 'procesando', 'mensaje' => 'Actualiza Haro Kling desde «Instalar Haro Kling en este equipo» y vuelve a abrir el pedido para recortar el video.'];
+                        $this->save($autoId, $task);
+
+                        return ['ok' => false];
+                    }
                     $job = $this->prepareJob($task, $autoId, true);
                     if (! $job) {
                         return ['ok' => false];
@@ -265,7 +272,7 @@ class VideoAutoService
                     }
                     $this->save($autoId, $task);
 
-                    return $job + ['ok' => true, 'session' => $session];
+                    return $job + ['ok' => true, 'session' => $session, 'clip' => 'trim-1s'];
                 }
                 if ($data['action'] === 'cancel') {
                     abort_unless(isset($task['shots']), 409);
@@ -308,7 +315,7 @@ class VideoAutoService
                 $result = ! $id || $data['status'] === 'unknown' ? null : [
                     'status' => $data['status'], 'outputs' => [['type' => 'video', 'url' => $data['url'] ?? null]],
                 ];
-                $state = $this->settle($autoId, $task, $result);
+                $state = $this->settle($autoId, $task, $result, $secret !== null ? ($data['video'] ?? null) : null);
                 if ($secret !== null) {
                     return ['ok' => true, 'estado' => $state['estado']];
                 }
@@ -357,7 +364,7 @@ class VideoAutoService
         }) ?: self::PENDING;
     }
 
-    private function settle(int $autoId, array $task, ?array $remote): array
+    private function settle(int $autoId, array $task, ?array $remote, ?UploadedFile $clip = null): array
     {
         if (($remote['status'] ?? '') === 'failed') {
             return $this->finish($autoId, ['estado' => 'error', 'mensaje' => 'Kling no pudo crear el video. Revisa las tomas antes de volver a intentarlo.']);
@@ -366,7 +373,7 @@ class VideoAutoService
         if ($saving) {
             try {
                 $output = collect($remote['outputs'] ?? [])->firstWhere('type', 'video');
-                $image = $this->storeVideo($autoId, $task['reference'], (string) ($output['url'] ?? ''));
+                $image = $this->storeVideo($autoId, $task['reference'], (string) ($output['url'] ?? ''), $clip);
 
                 return $this->finish($autoId, [
                     'estado' => 'listo', 'mensaje' => 'Video guardado en la galería de esta unidad.',
@@ -390,7 +397,7 @@ class VideoAutoService
         return $task['notice'];
     }
 
-    private function storeVideo(int $autoId, string $reference, string $url): Imagen
+    private function storeVideo(int $autoId, string $reference, string $url, ?UploadedFile $clip): Imagen
     {
         $name = "kling_{$reference}.mp4";
         $mediaUrl = '/cat_autos_img/'.$name;
@@ -401,19 +408,25 @@ class VideoAutoService
         $temp = Storage::disk('local')->path("kling/{$reference}.part");
         $disk = Storage::disk('autos');
         try {
-            $this->client->download($url, $temp);
+            if ($clip === null) {
+                $this->client->download($url, $temp);
+            } elseif (file_get_contents($clip->getPathname(), false, null, 4, 4) !== 'ftyp') {
+                throw new \RuntimeException('El archivo recortado no es un video MP4 válido.');
+            }
 
-            return DB::transaction(function () use ($disk, $temp, $name, $autoId, $mediaUrl): Imagen {
+            return DB::transaction(function () use ($disk, $temp, $clip, $name, $autoId, $mediaUrl): Imagen {
                 Auto::whereKey($autoId)->lockForUpdate()->firstOrFail();
                 DB::afterRollBack(fn () => $disk->delete($name));
-                if (! $disk->putFileAs('', $temp, $name)) {
+                if (! $disk->putFileAs('', $clip ?? $temp, $name)) {
                     throw new \RuntimeException('No se pudo guardar el video en el disco de autos.');
                 }
 
                 return Imagen::create(['id_auto' => $autoId, 'url' => $mediaUrl, 'fecha_subida' => now()]);
             });
         } finally {
-            File::delete($temp);
+            if ($clip === null) {
+                File::delete($temp);
+            }
         }
     }
 
