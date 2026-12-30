@@ -52,19 +52,42 @@ if (promo) {
 
     function showVideo(video) {
         const gallery = document.querySelector('.cover-library__grid');
-        if (!gallery) return;
+        if (!gallery || gallery.querySelector('[data-media-id="' + video.id + '"]')) return;
         const card = promo.querySelector('[data-result]').content.firstElementChild.cloneNode(true);
-        card.querySelector('video').src = video.url;
-        card.querySelector('video').setAttribute('aria-label', 'Video #' + video.id);
+        card.dataset.mediaId = video.id;
+        card.querySelector('[data-media-delete]').setAttribute('aria-label', 'Eliminar video #' + video.id);
+        const player = card.querySelector('video');
+        player.preload = 'metadata';
+        player.src = video.url;
+        player.setAttribute('aria-label', 'Video #' + video.id);
         card.querySelector('.cover-card__meta span').textContent = 'Video #' + video.id;
         const previous = gallery.querySelector('[data-gallery-video] .cover-card__active');
         if (previous) previous.textContent = 'Video de la unidad';
         gallery.prepend(card);
+        document.querySelector('.cover-library__description').hidden = false;
+        document.querySelector('[data-media-feedback]').textContent = '';
         const count = gallery.children.length;
         document.querySelector('.cover-library__total').textContent = count + (count === 1 ? ' archivo' : ' archivos');
     }
 
+    document.addEventListener('haro:media-removed', ({detail:id}) => {
+        const index = shots.findIndex(button => button.dataset.shot === id);
+        if (index >= 0) {
+            const [removed] = shots.splice(index, 1);
+            const order = selected.indexOf(removed);
+            if (order >= 0) selected.splice(order, 1);
+            removed.remove();
+            updateShots();
+            if (!shots.length) {
+                choose.disabled = true;
+                promo.querySelector('[data-no-photos]').hidden = false;
+            }
+        }
+        if (progress.dataset.videoId === id) progress.hidden = true;
+    });
+
     function display(state, message, result = {}) {
+        progress.dataset.videoId = result.video?.id ?? '';
         progress.hidden = false;
         progress.dataset.state = state;
         progress.querySelector('[data-message]').textContent = message;

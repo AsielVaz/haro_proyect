@@ -50,39 +50,47 @@ document.querySelectorAll('[data-liquid-alert]').forEach((alert, index) => {
 });
 
 const confirmDialog = document.querySelector('[data-confirm-dialog]');
-let pendingForm = null;
+let pendingAction = null;
+
+function confirmAction(title, message, label, danger, accept) {
+    pendingAction = accept;
+    confirmDialog.querySelector('[data-confirm-title]').textContent = title || '¿Deseas continuar?';
+    confirmDialog.querySelector('[data-confirm-message]').textContent = message;
+    confirmDialog.querySelector('[data-confirm-accept]').textContent = label || 'Confirmar';
+    confirmDialog.classList.toggle('is-danger', danger);
+    confirmDialog.showModal();
+    confirmDialog.querySelector('[data-confirm-cancel]')?.focus();
+}
 
 document.addEventListener('submit', (event) => {
     const form = event.target.closest('form[data-confirm]');
     if (!form || form.dataset.confirmed === 'true' || !confirmDialog) return;
 
     event.preventDefault();
-    pendingForm = form;
-    confirmDialog.querySelector('[data-confirm-title]').textContent = form.dataset.confirmTitle || '¿Deseas continuar?';
-    confirmDialog.querySelector('[data-confirm-message]').textContent = form.dataset.confirm;
-    confirmDialog.querySelector('[data-confirm-accept]').textContent = form.dataset.confirmAction || 'Confirmar';
-    confirmDialog.classList.toggle('is-danger', form.hasAttribute('data-confirm-danger'));
-    confirmDialog.showModal();
-    confirmDialog.querySelector('[data-confirm-cancel]')?.focus();
+    confirmAction(form.dataset.confirmTitle, form.dataset.confirm, form.dataset.confirmAction, form.hasAttribute('data-confirm-danger'), () => {
+        form.dataset.confirmed = 'true';
+        form.requestSubmit();
+        delete form.dataset.confirmed;
+    });
 });
 
 confirmDialog?.querySelector('[data-confirm-cancel]')?.addEventListener('click', () => {
     confirmDialog.close();
-    pendingForm = null;
+    pendingAction = null;
 });
 
 confirmDialog?.querySelector('[data-confirm-accept]')?.addEventListener('click', () => {
-    if (!pendingForm) return;
-    pendingForm.dataset.confirmed = 'true';
+    const accept = pendingAction;
+    pendingAction = null;
     confirmDialog.close();
-    pendingForm.requestSubmit();
+    accept?.();
 });
 
 confirmDialog?.addEventListener('click', (event) => {
     const bounds = confirmDialog.getBoundingClientRect();
     if (event.target === confirmDialog && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) {
         confirmDialog.close();
-        pendingForm = null;
+        pendingAction = null;
     }
 });
 
@@ -121,7 +129,72 @@ window.HaroAdmin = {
     },
 };
 
-confirmDialog?.addEventListener('close', () => { pendingForm = null; });
+confirmDialog?.addEventListener('close', () => { if (!confirmDialog.open) pendingAction = null; });
+
+const library = document.querySelector('[data-delete-url]');
+if (library) {
+    const grid = library.querySelector('.cover-library__grid');
+    const feedback = library.querySelector('[data-media-feedback]');
+    let removing = false;
+
+    library.addEventListener('click', event => {
+        const button = event.target.closest('[data-media-delete]');
+        if (!button || removing) return;
+        const card = button.closest('[data-media-id]');
+        const id = card.dataset.mediaId;
+        const video = card.hasAttribute('data-gallery-video');
+        const cover = card.classList.contains('is-current');
+        const replacement = grid.querySelector('.cover-card:not(.is-current):not([data-gallery-video])');
+        let description = 'Se eliminará de la galería de esta unidad. Esta acción no se puede deshacer.';
+        if (cover) description = (replacement ? 'Otra foto pasará a ser la portada.' : 'La unidad quedará sin foto de portada.') + ' Esta acción no se puede deshacer.';
+        confirmAction('¿Eliminar ' + (video ? 'video' : 'foto') + ' #' + id + '?', description, 'Eliminar', true, async () => {
+            removing = true;
+            button.disabled = true;
+            feedback.textContent = '';
+            feedback.classList.remove('is-error');
+            card.setAttribute('aria-busy', 'true');
+            const label = button.lastChild;
+            label.textContent = ' Eliminando…';
+            try {
+                const response = await fetch(library.dataset.deleteUrl.replace('__media__', id), {
+                    method: 'DELETE',
+                    headers: {Accept:'application/json', 'X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content},
+                });
+                if (!response.ok || response.redirected) throw new Error();
+                const result = await response.json();
+                if (String(result.deleted) !== id) throw new Error();
+                const next = card.nextElementSibling || card.previousElementSibling;
+                const newCover = result.cover && grid.querySelector('[data-media-id="' + result.cover + '"]');
+                if (cover && newCover) {
+                    newCover.classList.add('is-current');
+                    newCover.querySelector('.cover-card__photo').append(card.querySelector('.cover-card__badge'));
+                    newCover.querySelector('.cover-card__button')?.replaceWith(card.querySelector('.cover-card__active'));
+                }
+                card.remove();
+                document.getElementById('cover-' + id)?.remove();
+                const count = grid.childElementCount;
+                library.querySelector('.cover-library__total').textContent = count + (count === 1 ? ' archivo' : ' archivos');
+                const firstVideo = grid.querySelector('[data-gallery-video] .cover-card__active');
+                if (firstVideo) firstVideo.textContent = 'Primero en la ficha';
+                if (!count) library.querySelector('.cover-library__description').hidden = true;
+                document.dispatchEvent(new CustomEvent('haro:media-removed', {detail:id}));
+                const message = video ? 'Video eliminado.' : 'Foto eliminada.';
+                if (!count) feedback.textContent = 'Esta unidad todavía no tiene fotos ni videos.';
+                window.HaroAlert(message + (newCover ? ' Portada actualizada.' : ''));
+                (next?.querySelector('[data-media-delete]') || feedback).focus({preventScroll:true});
+            } catch {
+                feedback.textContent = 'No se pudo eliminar el archivo. Revisa tu conexión o actualiza la ficha.';
+                feedback.classList.add('is-error');
+                feedback.focus();
+            } finally {
+                label.textContent = ' Eliminar';
+                button.disabled = false;
+                card.removeAttribute('aria-busy');
+                removing = false;
+            }
+        });
+    });
+}
 
 window.HaroAdmin.filterModels();
 
@@ -164,24 +237,47 @@ upload?.addEventListener('change', () => {
     upload.setCustomValidity(error);
     status.classList.toggle('upload-error', Boolean(error));
     status.textContent = error;
-    if (error || !files.length) return;
-    status.textContent = files.length === 1 ? '1 archivo seleccionado.' : files.length + ' archivos seleccionados.';
-    if (files.length > 12) status.textContent += ' Vista previa de los primeros 12.';
-    files.slice(0, 12).filter(file => allowed.includes(file.type)).forEach(file => {
-        const url = URL.createObjectURL(file);
-        previewUrls.push(url);
-        const video = isVideo(file);
-        const media = document.createElement(video ? 'video' : 'img');
-        if (video) {
-            media.controls = true;
-            media.playsInline = true;
-            media.preload = 'metadata';
-            media.setAttribute('aria-label', file.name);
-        } else {
-            media.alt = file.name;
+    if (!files.length) return;
+    if (!error) status.textContent = files.length === 1 ? '1 archivo seleccionado.' : files.length + ' archivos seleccionados.';
+    files.forEach((file, index) => {
+        const item = document.createElement('div');
+        item.className = 'min-w-0';
+        if (index < 12 && allowed.includes(file.type) && file.size <= limit(file) * 1024 * 1024) {
+            const url = URL.createObjectURL(file);
+            previewUrls.push(url);
+            const video = isVideo(file);
+            const media = document.createElement(video ? 'video' : 'img');
+            if (video) {
+                media.controls = true;
+                media.playsInline = true;
+                media.preload = 'metadata';
+                media.setAttribute('aria-label', file.name);
+            } else {
+                media.alt = file.name;
+            }
+            media.src = url;
+            item.append(media);
         }
-        media.src = url;
-        preview.append(media);
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between gap-2 text-xs';
+        const name = document.createElement('span');
+        name.className = 'truncate';
+        name.textContent = file.name;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'media-delete';
+        remove.textContent = 'Quitar';
+        remove.setAttribute('aria-label', 'Quitar ' + file.name);
+        remove.addEventListener('click', () => {
+            const remaining = new DataTransfer();
+            files.forEach((current, i) => { if (i !== index) remaining.items.add(current); });
+            upload.files = remaining.files;
+            upload.dispatchEvent(new Event('change', {bubbles:true}));
+            (preview.querySelectorAll('button')[Math.min(index, remaining.files.length - 1)] || upload).focus();
+        });
+        row.append(name, remove);
+        item.append(row);
+        preview.append(item);
     });
 });
 upload?.form.addEventListener('submit', () => {

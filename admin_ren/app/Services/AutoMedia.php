@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Auto;
 use App\Models\Imagen;
 use Closure;
 use Illuminate\Http\UploadedFile;
@@ -61,5 +62,35 @@ class AutoMedia
             $upload->storeAs('', $name, 'autos');
             Imagen::create(['id_auto' => $autoId, 'url' => '/cat_autos_img/'.$name, 'fecha_subida' => now()]);
         }
+    }
+
+    /** Devuelve el ID de la nueva portada cuando se sustituye la anterior. */
+    public function remove(Imagen $image, ?Auto $auto = null): ?int
+    {
+        return DB::transaction(function () use ($image, $auto): ?int {
+            $unit = $auto ? Auto::lockForUpdate()->findOrFail($auto->id) : null;
+            $file = Imagen::where('id_auto', $unit?->id ?? 0)->lockForUpdate()->findOrFail($image->id);
+            $file->delete();
+
+            $replacement = null;
+            if ($unit && $unit->imagen === $file->url) {
+                $replacement = $unit->imagenes()->orderBy('id')->get(['id', 'url'])->reject->isVideo()->first();
+                $unit->update(['imagen' => $replacement?->url ?? '']);
+            }
+
+            DB::afterCommit(fn () => $this->deleteUnusedFile($file->url));
+
+            return $replacement?->id;
+        });
+    }
+
+    private function deleteUnusedFile(string $url): void
+    {
+        if (! preg_match('~\A/cat_autos_img/([\pL\pN_. ()-]+\.(?:jpe?g|png|webp|gif|mp4|webm))\z~iu', $url, $matches)
+            || Imagen::where('url', $url)->exists() || Auto::where('imagen', $url)->exists()) {
+            return;
+        }
+
+        Storage::disk('autos')->delete($matches[1]);
     }
 }

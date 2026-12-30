@@ -329,7 +329,13 @@ class VideoAutoService
     {
         return Cache::lock("kling.auto.{$autoId}", 120)->get(function () use ($autoId, $user): array {
             if (! $this->pending($autoId)) {
-                return Cache::get("kling.result.{$autoId}", ['estado' => 'inactivo', 'mensaje' => 'No hay videos pendientes.']);
+                $result = Cache::get("kling.result.{$autoId}");
+                if (isset($result['video']['id']) && ! Imagen::where('id_auto', $autoId)->whereKey($result['video']['id'])->exists()) {
+                    Cache::forget("kling.result.{$autoId}");
+                    $result = null;
+                }
+
+                return $result ?? ['estado' => 'inactivo', 'mensaje' => 'No hay videos pendientes.'];
             }
             $task = File::json($this->path($autoId));
             if (($task['driver'] ?? '') === 'desktop') {

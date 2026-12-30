@@ -37,7 +37,10 @@
                     </select>
                 </div>
                 <button type="button" class="text-xs font-medium text-slate-500 hover:text-red-700" data-clear-assignment hidden>Quitar selección</button>
-                <form method="POST" action="{{ route('galeria.destroy',$image) }}" class="border-t border-slate-100 pt-2 text-center" data-confirm="El archivo se eliminará de la galería y del almacenamiento. Esta acción no se puede deshacer." data-confirm-title="¿Eliminar archivo?" data-confirm-action="Eliminar" data-confirm-danger>@csrf @method('DELETE')<button class="text-xs text-red-700">Eliminar</button></form>
+                <form method="POST" action="{{ route('galeria.destroy',$image) }}" class="border-t border-slate-100 text-center" data-confirm="Se eliminará de la galería. Esta acción no se puede deshacer." data-confirm-title="¿Eliminar {{ $image->isVideo() ? 'video' : 'foto' }} #{{ $image->id }}?" data-confirm-action="Eliminar" data-confirm-danger>
+                    @csrf @method('DELETE')
+                    <button type="submit" class="media-delete" aria-label="Eliminar {{ $image->isVideo() ? 'video' : 'foto' }} #{{ $image->id }}"><x-icon name="trash" /> Eliminar</button>
+                </form>
             </div>
         </article>
     @empty

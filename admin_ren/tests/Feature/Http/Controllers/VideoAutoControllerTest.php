@@ -117,6 +117,10 @@ class VideoAutoControllerTest extends TestCase
         $this->poll()->assertJsonPath('estado', 'listo');
         $this->assertSame($this->mp4(), Storage::disk('autos')->get('kling_'.$key['reference'].'.mp4'));
         $this->assertDatabaseCount('imagen', 2);
+        $id = $this->poll()->json('video.id');
+        $this->deleteJson(route('autos.media.destroy', [$this->auto, $id]))->assertOk();
+        $this->poll()->assertJsonPath('estado', 'inactivo')->assertJsonMissingPath('video');
+        Storage::disk('autos')->assertMissing('kling_'.$key['reference'].'.mp4');
         Process::assertNothingRan();
         Http::assertNothingSent();
     }

@@ -29,25 +29,30 @@
 @endif
 
 @if($auto && ($auto->imagenes->isNotEmpty() || $videoPendiente))
-<section class="panel cover-library" aria-labelledby="cover-library-title">
+<section class="panel cover-library" aria-labelledby="cover-library-title"
+         data-delete-url="{{ route('autos.media.destroy', [$auto, '__media__']) }}">
     <div class="panel-heading">
         <div class="cover-library__heading"><span class="cover-library__icon"><x-icon name="image" /></span><div><p class="eyebrow">Archivos asignados</p><h3 id="cover-library-title">Galería de la unidad</h3></div></div>
         <span class="cover-library__total">{{ $auto->imagenes->count() }} {{ $auto->imagenes->count() === 1 ? 'archivo' : 'archivos' }}</span>
     </div>
     <p class="cover-library__description">Elige una foto como portada del inventario. Los videos se muestran antes de las fotos al abrir la ficha del auto.</p>
+    <p class="media-feedback" role="status" tabindex="-1" data-media-feedback></p>
     <div class="cover-library__grid">
         @foreach($auto->imagenes as $image)
             @if($image->isVideo())
                 <x-auto-video :image="$image" :first="$loop->first" />
                 @continue
             @endif
-            <article class="cover-card {{ $auto->imagen === $image->url ? 'is-current' : '' }}">
+            <article class="cover-card {{ $auto->imagen === $image->url ? 'is-current' : '' }}" data-media-id="{{ $image->id }}">
                 <div class="cover-card__photo">
                     <img loading="lazy" decoding="async" src="{{ $image->url }}" alt="Fotografía #{{ $image->id }} de {{ $auto->marca?->marca }} {{ $auto->modelo?->modelo }}">
                     @if($auto->imagen === $image->url)<span class="cover-card__badge"><x-icon name="check" /> Portada actual</span>@endif
                 </div>
                 <div class="cover-card__body">
-                    <div class="cover-card__meta"><span>Foto #{{ $image->id }}</span><x-icon name="image" /></div>
+                    <div class="cover-card__meta">
+                        <span>Foto #{{ $image->id }}</span>
+                        <button type="button" class="media-delete" data-media-delete aria-label="Eliminar foto #{{ $image->id }}"><x-icon name="trash" /> Eliminar</button>
+                    </div>
                     @if($auto->imagen === $image->url)
                         <span class="cover-card__active"><x-icon name="check" /> Imagen principal</span>
                     @else

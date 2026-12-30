@@ -82,14 +82,10 @@ class GaleriaController extends Controller
         return back()->with('success', 'Archivo asignado al auto.');
     }
 
-    public function destroy(Imagen $imagen): RedirectResponse
+    public function destroy(Imagen $imagen, AutoMedia $media): RedirectResponse
     {
         abort_unless((int) $imagen->id_auto === 0, 422, 'Solo se pueden eliminar archivos sin asignar.');
-        $absolutePath = dirname(base_path()).str_replace('/', DIRECTORY_SEPARATOR, $imagen->url);
-        $imagen->delete();
-        if (is_file($absolutePath)) {
-            unlink($absolutePath);
-        }
+        $media->remove($imagen);
 
         return back()->with('success', 'Archivo eliminado.');
     }

@@ -7,6 +7,7 @@ use App\Models\Imagen;
 use App\Models\UsuarioHaro;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -46,6 +47,88 @@ class GaleriaControllerTest extends TestCase
     public function test_guests_cannot_upload_files(): void
     {
         $this->post(route('galeria.store'))->assertRedirectToRoute('login');
+    }
+
+    public function test_removing_the_cover_uses_the_next_photo_and_never_a_video(): void
+    {
+        $this->login();
+        $disk = Storage::fake('autos');
+        $auto = Auto::create(['imagen' => '/cat_autos_img/uno.jpg']);
+        $files = [];
+        foreach (['uno.jpg', 'kling_42.mp4', 'dos.webp'] as $name) {
+            $disk->put($name, 'archivo');
+            $files[] = Imagen::create(['id_auto' => $auto->id, 'url' => '/cat_autos_img/'.$name]);
+        }
+        [$cover, $video, $photo] = $files;
+        $this->deleteJson(route('autos.media.destroy', [$auto, $cover]))
+            ->assertOk()->assertJsonPath('deleted', $cover->id)->assertJsonPath('cover', $photo->id);
+        $this->assertSame($photo->url, $auto->fresh()->imagen);
+        $disk->assertMissing('uno.jpg');
+        $this->deleteJson(route('autos.media.destroy', [$auto, $photo]))->assertOk()->assertJsonPath('cover', null);
+        $this->assertSame('', $auto->fresh()->imagen);
+        $disk->assertMissing('dos.webp');
+        $disk->assertExists('kling_42.mp4');
+        $this->deleteJson(route('autos.media.destroy', [$auto, $video]))->assertOk();
+        $this->assertDatabaseCount('imagen', 0);
+        $disk->assertMissing('kling_42.mp4');
+        $this->deleteJson(route('autos.media.destroy', [$auto, $video]))->assertNotFound();
+    }
+
+    public function test_deletion_requires_access_and_an_exact_vehicle_match(): void
+    {
+        $disk = Storage::fake('autos');
+        $disk->put('auto.webm', 'video');
+        $auto = Auto::create(['imagen' => '/cat_autos_img/portada.jpg']);
+        $other = Auto::create(['imagen' => '']);
+        $video = Imagen::create(['id_auto' => $auto->id, 'url' => '/cat_autos_img/auto.webm']);
+        $url = route('autos.media.destroy', [$auto, $video]);
+        $this->deleteJson($url)->assertRedirectToRoute('login');
+        $this->login('Visitante');
+        $this->deleteJson($url)->assertRedirectToRoute('login');
+        $this->login();
+        $this->deleteJson(route('autos.media.destroy', [$other, $video]))->assertNotFound();
+        $this->delete(route('galeria.destroy', $video))->assertStatus(422);
+        $disk->assertExists('auto.webm');
+        $this->assertDatabaseHas('imagen', ['id' => $video->id, 'id_auto' => $auto->id]);
+        $this->deleteJson($url)->assertOk();
+        $this->assertSame('/cat_autos_img/portada.jpg', $auto->fresh()->imagen);
+        $disk->assertMissing('auto.webm');
+    }
+
+    public function test_shared_files_are_kept_until_the_last_reference_is_removed(): void
+    {
+        $this->login();
+        $disk = Storage::fake('autos');
+        $disk->put('foto.png', 'foto');
+        $url = '/cat_autos_img/foto.png';
+        $auto = Auto::create(['imagen' => $url]);
+        $cover = Imagen::create(['id_auto' => $auto->id, 'url' => $url]);
+        $copy = Imagen::create(['id_auto' => 0, 'url' => $url]);
+        $this->deleteJson(route('autos.media.destroy', [$auto, $cover]))->assertOk();
+        $disk->assertExists('foto.png');
+        $this->delete(route('galeria.destroy', $copy))->assertSessionHas('success');
+        $disk->assertMissing('foto.png');
+    }
+
+    public function test_removal_keeps_files_on_rollback_and_ignores_paths_outside_the_gallery(): void
+    {
+        $this->login();
+        $disk = Storage::fake('autos');
+        $disk->put('foto.png', 'foto');
+        $auto = Auto::create(['imagen' => '/cat_autos_img/foto.png']);
+        $cover = Imagen::create(['id_auto' => $auto->id, 'url' => $auto->imagen]);
+        DB::beginTransaction();
+        try {
+            $this->deleteJson(route('autos.media.destroy', [$auto, $cover]))->assertOk();
+        } finally {
+            DB::rollBack();
+        }
+        $this->assertSame($cover->url, $auto->fresh()->imagen);
+        $this->assertDatabaseHas('imagen', ['id' => $cover->id]);
+        $disk->assertExists('foto.png');
+        $other = Imagen::create(['id_auto' => 0, 'url' => '/cat_autos_img/../foto.png']);
+        $this->delete(route('galeria.destroy', $other))->assertSessionHas('success');
+        $disk->assertExists('foto.png');
     }
 
     public function test_users_without_gallery_access_cannot_upload_files(): void

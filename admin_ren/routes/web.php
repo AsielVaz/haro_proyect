@@ -54,6 +54,7 @@ Route::middleware('haro.auth')->group(function (): void {
     Route::post('/autos/{auto}/video/estado', [VideoAutoController::class, 'refresh'])->name('autos.video.refresh');
     Route::post('/autos/{auto}/video/equipo', [VideoAutoController::class, 'desktop'])->middleware('throttle:12,1')->name('autos.video.desktop');
     Route::patch('/autos/{auto}/portada/{imagen}', [AutoController::class, 'setCover'])->name('autos.cover');
+    Route::delete('/autos/{auto}/archivos/{imagen}', [AutoController::class, 'destroyMedia'])->whereNumber('imagen')->name('autos.media.destroy');
 
     Route::get('/galeria', [GaleriaController::class, 'index'])->name('galeria.index');
     Route::post('/galeria', [GaleriaController::class, 'store'])->name('galeria.store');

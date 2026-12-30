@@ -21,9 +21,7 @@
             <x-icon name="image" /> Seleccionar tomas
         </button>
     </div>
-    @if($tomas->isEmpty())
-        <p class="mt-3 text-sm text-slate-600">Guarda al menos una foto JPG o PNG en esta unidad para crear un video.</p>
-    @endif
+    <p class="mt-3 text-sm text-slate-600" data-no-photos @if($tomas->isNotEmpty()) hidden @endif>Guarda al menos una foto JPG o PNG en esta unidad para crear un video.</p>
     <div class="promo-status" role="status" data-progress @if(!$videoPendiente) hidden @endif>
         <span data-message>Consultando el estado del video…</span>
         <progress aria-label="Generación del video"></progress>

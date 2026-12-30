@@ -15,6 +15,7 @@ use App\Services\AutoMedia;
 use App\Services\AutoQrLabelService;
 use App\Services\VideoAutoService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -181,10 +182,21 @@ class AutoController extends Controller
 
     public function setCover(Auto $auto, Imagen $imagen): RedirectResponse
     {
-        abort_unless((int) $imagen->id_auto === $auto->id && ! $imagen->isVideo(), 422);
-        $auto->update(['imagen' => $imagen->url]);
+        DB::transaction(function () use ($auto, $imagen): void {
+            $unit = Auto::lockForUpdate()->findOrFail($auto->id);
+            $photo = $unit->imagenes()->lockForUpdate()->find($imagen->id);
+            abort_unless($photo && ! $photo->isVideo(), 422);
+            $unit->update(['imagen' => $photo->url]);
+        });
 
         return back()->with('success', 'Portada actualizada.');
+    }
+
+    public function destroyMedia(Auto $auto, Imagen $imagen): JsonResponse
+    {
+        $replacement = $this->media->remove($imagen, $auto);
+
+        return response()->json(['deleted' => $imagen->id, 'cover' => $replacement]);
     }
 
     private function formData(?Auto $auto = null): array
