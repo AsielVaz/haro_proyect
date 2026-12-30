@@ -17,6 +17,18 @@ Route::middleware('guest')->group(function (): void {
 });
 
 Route::middleware('haro.auth')->group(function (): void {
+    Route::get('/kling/instalador/{platform}', function (string $platform): BinaryFileResponse {
+        $file = match ($platform) {
+            'windows' => 'HaroKling-Setup.exe',
+            'mac' => 'HaroKling-macOS.zip',
+        };
+
+        return response()->download(resource_path($file), $file, [
+            'Content-Type' => $platform === 'mac' ? 'application/zip' : 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    })->whereIn('platform', ['windows', 'mac'])->name('kling.installer');
+
     Route::get('/kling/conector', fn (): BinaryFileResponse => response()->download(
         resource_path('js/haro-kling.cjs'), 'haro-kling.cjs', ['Content-Type' => 'application/octet-stream', 'X-Content-Type-Options' => 'nosniff']
     ))->name('kling.download');

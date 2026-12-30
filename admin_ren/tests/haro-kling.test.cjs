@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { mkdtempSync, writeFileSync, readdirSync, rmdirSync, existsSync } = require('node:fs');
 const { join } = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { tmpdir } = require('node:os');
 const { parseLink, processVideo } = require('../resources/js/haro-kling.cjs');
 
@@ -33,13 +34,29 @@ test('only supported Haro hosts and well-formed links are accepted', () => {
     }
 });
 
+test('desktop reports an invalid link as one JSON event without exposing the link', () => {
+    const result = spawnSync(process.execPath, [require.resolve('../resources/js/haro-kling.cjs'), 'escritorio'], {
+        input:url + '?invalid\n', encoding:'utf8', windowsHide:true, timeout:5000,
+    });
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, '');
+    assert.equal(JSON.parse(result.stdout).kind, 'error');
+    assert.equal(result.stdout.includes(link.ticket), false);
+});
+
 test('cancel before login never runs the CLI', async t => {
     const calls = [];
-    await processVideo(link, async () => false, {
+    const result = await processVideo(link, async (_, title, detail, button) => {
+        assert.match(title, /4178/);
+        assert.match(detail, /créditos/);
+        assert.equal(button, 'Generar video');
+        return false;
+    }, {
         ...bridge(t), api:async action => {calls.push(action); return job;},
         run:() => assert.fail('Unexpected CLI invocation'),
     });
     assert.deepEqual(calls, ['claim', 'cancel']);
+    assert.equal(result, 'Cancelado sin gastar créditos.');
 });
 
 test('login occurs before reservation, one 10s draft is submitted, and saving retries without resubmitting', async t => {
@@ -47,9 +64,13 @@ test('login occurs before reservation, one 10s draft is submitted, and saving re
     let authorized = false;
     let photo;
     let saves = 0;
+    const notices = [];
     const settings = bridge(t);
     const result = await processVideo(link, async () => true, {
-        ...settings, api:async (action, data) => {
+        ...settings, progress:(kind, title) => {
+            assert.equal(kind, 'busy');
+            notices.push(title);
+        }, api:async (action, data) => {
             steps.push(data?.status || action);
             if (action === 'claim') return job;
             if (data?.status === 'succeeded') {
@@ -74,6 +95,8 @@ test('login occurs before reservation, one 10s draft is submitted, and saving re
         },
     });
     assert.equal(result, 'Video guardado en Haro.');
+    assert.deepEqual(notices, ['Preparando el auto #4178', 'Verificando tu cuenta', 'Esperando autorización',
+        'Enviando las tomas', 'Generando el video', 'Guardando en Haro', 'Guardando en Haro']);
     assert.deepEqual(steps, ['claim','who_am_i','login','who_am_i','reserve','image_to_video','submitted','query_tasks','succeeded','query_tasks','succeeded']);
     assert.equal(existsSync(photo), false);
     assert.deepEqual(readdirSync(settings.folder), []);

@@ -16,61 +16,58 @@ const sites = {
     local: 'http://127.0.0.1:8000/api/kling/equipo',
 };
 
-function register() {
-    const node = process.execPath;
-    const args = '"' + node + '" "' + script + '" abrir ';
-    if (process.platform === 'win32') {
-        const key = 'HKCU\\Software\\Classes\\harokling';
-        const reg = path.join(process.env.SystemRoot, 'System32', 'reg.exe');
-        const set = (suffix, value, name) => execFileSync(reg,
-            ['add', key + suffix, ...(name ? ['/v', name] : ['/ve']), '/t', 'REG_SZ', '/d', value, '/f'], {stdio: 'ignore'});
-        set('', 'URL:Haro Kling');
-        set('', '', 'URL Protocol');
-        set('\\shell\\open\\command', args + '"%1"');
-    } else if (process.platform === 'linux') {
-        const folder = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'applications');
-        fs.mkdirSync(folder, { recursive: true });
-        fs.writeFileSync(path.join(folder, 'harokling.desktop'), [
-            '[Desktop Entry]', 'Type=Application', 'Name=Haro Kling', 'Terminal=true', 'NoDisplay=true',
-            'Exec=' + args + '%u', 'MimeType=x-scheme-handler/harokling;', '',
-        ].join('\n'));
-        execFileSync('xdg-mime', ['default', 'harokling.desktop', 'x-scheme-handler/harokling']);
-    } else if (process.platform === 'darwin') {
-        const app = path.join(home, 'Haro Kling.app');
-        const source = [
-            'on open location theLink',
-            'set runCommand to quoted form of ' + JSON.stringify(node) + ' & " " & quoted form of ' + JSON.stringify(script) + ' & " abrir " & quoted form of theLink',
-            'tell application "Terminal"', 'activate', 'do script runCommand', 'end tell', 'end open location',
-        ].join('\n');
-        execFileSync('/usr/bin/osacompile', ['-o', app, '-e', source]);
-        const plist = path.join(app, 'Contents/Info.plist');
-        const types = [{CFBundleURLName:'mx.seminuevosharo.kling', CFBundleURLSchemes:['harokling']}];
-        execFileSync('/usr/bin/plutil', ['-replace', 'CFBundleURLTypes', '-json', JSON.stringify(types), plist]);
-        execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', app]);
-        execFileSync('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-f', app]);
-    } else {
-        throw new Error('Sistema no compatible.');
+const native = ['preparar', 'escritorio', 'verificar'].includes(process.argv[2]);
+const version = '0.5.15';
+const cliRoot = path.join(home, 'kling-' + version);
+const cliFile = path.join(cliRoot, 'dist', 'cli.js');
+const integrity = '3dWTyZtyFQJGPrjZLR1yW+OLP27HhVvzygh8qLR5x671DEQv0hsF9UPTfT77DWeOCPJvX9/hEug5axsJqo31jA==';
+
+async function installCli() {
+    fs.mkdirSync(home, {recursive:true, mode:0o700});
+    const staging = fs.mkdtempSync(path.join(home, 'install-'));
+    try {
+        const url = 'https://registry.npmjs.org/@klingai/cli-global/-/cli-global-' + version + '.tgz';
+        const response = await fetch(url, {redirect:'error', signal:AbortSignal.timeout(90000)});
+        if (!response.ok) throw new Error('No se pudo descargar Kling CLI.');
+        const bytes = Buffer.from(await response.arrayBuffer());
+        if (require('node:crypto').createHash('sha512').update(bytes).digest('base64') !== integrity) {
+            throw new Error('La descarga de Kling CLI no coincide con la versión esperada.');
+        }
+        const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : '/usr/bin/tar';
+        execFileSync(tar, ['-xzf', '-', '-C', staging, '--strip-components', '1',
+            'package/dist/cli.js', 'package/package.json'], {input:bytes, windowsHide:true, timeout:20000});
+        const result = execFileSync(process.execPath, [path.join(staging, 'dist', 'cli.js'), '--version'],
+            {encoding:'utf8', windowsHide:true, timeout:15000});
+        if (!result.includes(version)) throw new Error('Kling CLI no se pudo verificar.');
+        fs.mkdirSync(path.join(cliRoot, 'dist'), {recursive:true});
+        for (const name of ['package.json', 'dist/cli.js']) fs.renameSync(path.join(staging, name), path.join(cliRoot, name));
+    } finally {
+        if (path.dirname(path.resolve(staging)) === path.resolve(home) && path.basename(staging).startsWith('install-')) {
+            fs.rmSync(staging, {recursive:true, force:true});
+        }
     }
 }
 
+// El instalador con terminal se conserva solo para escritorios Linux.
 function install() {
+    if (process.platform !== 'linux') throw new Error('Descarga el instalador gráfico desde el panel de Haro.');
     fs.mkdirSync(home, {recursive:true, mode:0o700});
-    const npm = process.platform === 'win32'
-        ? [process.execPath, path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')]
-        : ['npm'];
-    const runNpm = (...args) => execFileSync(npm[0], [...npm.slice(1), ...args], {encoding:'utf8', timeout:120000});
     const entry = '@klingai/cli-global/dist/cli.js';
-    let cli = path.join(runNpm('root', '-g').trim(), entry);
+    let cli = path.join(execFileSync('npm', ['root','-g'], {encoding:'utf8'}).trim(), entry);
     if (!fs.existsSync(cli)) {
-        console.log('Instalando Kling CLI en tu perfil…');
-        runNpm('install', '--prefix', home, '--no-save', '--no-fund', '--no-audit', '--ignore-scripts',
-            '--registry=https://registry.npmjs.org', '@klingai/cli-global@0.5.15');
+        execFileSync('npm', ['install','--prefix',home,'--no-save','--no-fund','--no-audit','--ignore-scripts',
+            '--registry=https://registry.npmjs.org','@klingai/cli-global@' + version], {timeout:120000});
         cli = path.join(home, 'node_modules', entry);
     }
-    execFileSync(process.execPath, [cli, '--version'], {stdio:'inherit'});
     fs.writeFileSync(cliPath, JSON.stringify({cli}), {mode:0o600});
     if (__filename !== script) fs.copyFileSync(__filename, script);
-    register();
+    const folder = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'applications');
+    fs.mkdirSync(folder, {recursive:true});
+    fs.writeFileSync(path.join(folder, 'harokling.desktop'), [
+        '[Desktop Entry]', 'Type=Application', 'Name=Haro Kling', 'Terminal=true', 'NoDisplay=true',
+        'Exec="' + process.execPath + '" "' + script + '" abrir %u', 'MimeType=x-scheme-handler/harokling;', '',
+    ].join('\n'));
+    execFileSync('xdg-mime', ['default', 'harokling.desktop', 'x-scheme-handler/harokling']);
     console.log('Haro Kling instalado. Vuelve a Haro y elige las tomas del auto.');
 }
 
@@ -81,7 +78,7 @@ function parseLink(link) {
 }
 
 function kling(args, receipt) {
-    const {cli} = JSON.parse(fs.readFileSync(cliPath, 'utf8'));
+    const cli = native ? cliFile : JSON.parse(fs.readFileSync(cliPath, 'utf8')).cli;
     const result = spawnSync(process.execPath, [cli, ...args, '--quiet'], {
         encoding:'utf8', timeout:args[0] === 'login' ? 320000 : 160000,
         maxBuffer:4 * 1024 * 1024, windowsHide:true,
@@ -92,12 +89,18 @@ function kling(args, receipt) {
     return {...response, exit:result.status};
 }
 
-async function authorize(run, ask) {
+function notify(kind, title, detail, button = '') {
+    if (native) process.stdout.write(JSON.stringify({kind, title, detail, button}) + '\n');
+    else if (kind === 'busy') console.log(title);
+}
+
+async function authorize(run, ask, progress = notify) {
+    progress('busy', 'Verificando tu cuenta', 'Estamos comprobando la sesión de Kling en este equipo.');
     let info = run(['who_am_i', '--tools', 'image_to_video']);
     if (!info.ok) {
-        const yes = await ask('No se pudo validar tu cuenta. ¿Iniciar sesión de Kling en el navegador? [s/N] ');
+        const yes = await ask('No se pudo validar tu cuenta. ¿Iniciar sesión de Kling en el navegador? [s/N] ', 'Iniciar sesión', 'Autoriza tu cuenta de Kling en el navegador. Tus credenciales quedan en este equipo.', 'Abrir navegador');
         if (!yes) return false;
-        console.log('Autoriza Kling en el navegador y regresa a esta ventana.');
+        progress('busy', 'Esperando autorización', 'Inicia sesión en Kling en el navegador y regresa a esta ventana.');
         if (!run(['login']).ok) throw new Error('No se completó el inicio de sesión en Kling.');
         info = run(['who_am_i', '--tools', 'image_to_video']);
     }
@@ -144,20 +147,21 @@ function submitArgs(job, photo) {
     return args;
 }
 
-async function processVideo(link, ask, {run = kling, api = apiFor(link), wait = pause, folder = home} = {}) {
+async function processVideo(link, ask, {run = kling, api = apiFor(link), wait = pause, folder = home, progress = notify} = {}) {
+    progress('busy', 'Preparando el auto #' + link.auto, 'Recuperando las tomas seleccionadas en Haro.');
     const job = await api('claim');
     const receipt = path.join(folder, link.reference + '.receipt');
     const fresh = Boolean(job.image);
     let id = job.task_id || readReceipt(receipt);
     if (fresh) {
         if (id) throw new Error('Ya existe un recibo de Kling para este pedido.');
-        console.log('Haro · Auto #' + link.auto + ' · Kling 4.5 Preview · 10 s · 480p · 16:9');
-        if (!await ask('¿Generar un video con los créditos de Kling de este equipo? [s/N] ')) {
+        if (!await ask('¿Generar un video con los créditos de Kling de este equipo? [s/N] ',
+            'Video del auto #' + link.auto, 'Kling 4.5 Preview  ·  10 s  ·  480p  ·  Horizontal\nSe usarán créditos de tu cuenta de Kling.', 'Generar video')) {
             await api('cancel');
             return 'Cancelado sin gastar créditos.';
         }
     }
-    if (!await authorize(run, ask)) {
+    if (!await authorize(run, ask, progress)) {
         if (fresh) await api('cancel');
         return 'Inicio de sesión cancelado.';
     }
@@ -173,7 +177,7 @@ async function processVideo(link, ask, {run = kling, api = apiFor(link), wait = 
             fs.writeFileSync(file, bytes, {mode:0o600});
             const args = submitArgs(job, file);
             await api('reserve');
-            console.log('Enviando las tomas a Kling…');
+            progress('busy', 'Enviando las tomas', 'Estamos entregando las fotos a Kling para crear el video.');
             const response = run(args, receipt);
             const body = response.body || {};
             id = body.generationId || body.generation_id || readReceipt(receipt);
@@ -194,7 +198,7 @@ async function processVideo(link, ask, {run = kling, api = apiFor(link), wait = 
     }
     const report = (status, url) => api('report', {status, task_id:id, url});
     if (fresh || !job.task_id) await report('submitted');
-    console.log('Kling está trabajando. Deja abierta esta ventana hasta que se guarde el video.');
+    progress('busy', 'Generando el video', 'Puedes minimizar esta ventana. Te avisaremos cuando el video esté en la galería.');
     const end = Date.now() + 23 * 3600000;
     let errors = 0;
     while (Date.now() < end) {
@@ -209,12 +213,14 @@ async function processVideo(link, ask, {run = kling, api = apiFor(link), wait = 
         const done = ['succeed','succeeded','success','completed','partial_completed'].includes(status);
         const failed = ['failed','fail','cancelled','canceled','rejected','error','expired'].includes(status);
         const work = body.works?.[0];
+        if (done) progress('busy', 'Guardando en Haro', 'Estamos agregando el video a la galería del auto #' + link.auto + '.');
         try {
             const saved = await report(failed ? 'failed' : done ? 'succeeded' : 'processing',
                 done ? work?.urlWithoutWatermark || work?.url : undefined);
             if (failed || saved.estado === 'listo' || saved.estado === 'error') {
                 fs.rmSync(receipt, {force:true});
-                return saved.estado === 'listo' ? 'Video guardado en Haro.' : 'No se completó el video. Consulta el panel de Haro.';
+                if (saved.estado !== 'listo') return 'No se completó el video. Consulta el panel de Haro.';
+                return 'Video guardado en Haro.';
             }
             errors = 0;
         } catch {
@@ -224,9 +230,36 @@ async function processVideo(link, ask, {run = kling, api = apiFor(link), wait = 
     throw new Error('Seguimiento interrumpido. Reabre el pedido en Haro para consultar el mismo video.');
 }
 
+async function desktop() {
+    const rl = createInterface({input:process.stdin, terminal:false});
+    const incoming = rl[Symbol.asyncIterator]();
+    try {
+        const link = parseLink((await incoming.next()).value);
+        const result = await processVideo(link, async (_, title, detail, button) => {
+            notify('ask', title, detail, button);
+            return (await incoming.next()).value === 'yes';
+        });
+        if (result === 'Video guardado en Haro.') notify('done', 'Video guardado', 'Ya puedes ver el video en la galería del auto #' + link.auto + '.');
+        else if (result.includes('ancelad')) notify('cancel', 'Pedido cancelado', result);
+        else notify('error', 'No se completó el video', result);
+    } finally {
+        rl.close();
+    }
+}
+
 async function main() {
     if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('Instala Node.js 20 o posterior.');
     const [action, uri, ...extra] = process.argv.slice(2);
+    if (action === 'preparar') {
+        notify('busy', 'Instalando Kling CLI', 'Descargando y verificando las herramientas para tus videos.');
+        await installCli();
+        return notify('done', 'Haro Kling está listo', 'Vuelve a Haro, selecciona las fotos del auto y pulsa «Abrir Kling».');
+    }
+    if (action === 'escritorio') return desktop();
+    if (action === 'verificar') {
+        if (!await authorize(kling, async () => false)) throw new Error('Kling CLI sin sesión activa.');
+        return notify('done', 'Kling conectado', 'Puedes generar videos con esta cuenta.');
+    }
     if (action === 'instalar' && !uri) return install();
     if (action === 'comprobar' && !uri) {
         if (!await authorize(kling, async () => false)) throw new Error('Kling CLI sin sesión activa.');
@@ -243,6 +276,14 @@ async function main() {
 
 module.exports = {parseLink, processVideo, apiFor};
 if (require.main === module) main().catch(async error => {
+    if (native) {
+        const installing = process.argv[2] === 'preparar';
+        const safe = /^[A-ZÁÉÍÓÚÑ]/.test(error.message) && !/https?:|[\\\/]|^Command failed|ENOENT|EACCES/.test(error.message);
+        notify('error', installing ? 'Instalación incompleta' : 'No se pudo continuar',
+            safe ? error.message : installing ? 'Revisa tu conexión y vuelve a ejecutar el instalador.' : 'Revisa tu conexión. Puedes reabrir el pedido desde el panel de Haro.');
+        process.exitCode = 1;
+        return;
+    }
     console.error(error.message.startsWith('Command failed') ? 'No se pudo instalar Haro Kling. Revisa Node.js y npm.' : error.message);
     process.exitCode = 1;
     if (process.argv[2] === 'abrir') await pause(10000);

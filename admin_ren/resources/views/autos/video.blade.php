@@ -35,12 +35,28 @@
         </div>
         <details class="mt-3 border-t border-slate-200 pt-2 text-sm text-slate-600">
             <summary class="cursor-pointer py-2 font-semibold text-slate-700">Instalar Haro Kling en este equipo</summary>
-            <p class="mt-1">Se instala una vez por computadora. Necesitas <a class="font-semibold underline" href="https://nodejs.org/es/download" target="_blank" rel="noopener noreferrer">Node.js 20 o posterior</a> con npm.</p>
-            <ol class="mt-2 list-decimal space-y-2 pl-5">
-                <li><a class="font-semibold text-red-700 underline" href="{{ route('kling.download') }}" download>Descarga el conector</a> para Windows, macOS o Linux.</li>
-                <li>Abre una terminal en la carpeta de descarga y ejecuta <code class="select-all break-words font-semibold text-slate-900">node haro-kling.cjs instalar</code>.</li>
-                <li>Selecciona las tomas y permite abrir Haro Kling. Si hace falta, inicia sesión en el navegador. Mantén abierta la terminal hasta que se guarde el video.</li>
-            </ol>
+            <p class="mt-1">Elige tu sistema. El instalador descarga todo lo necesario una sola vez por equipo.</p>
+            <div class="my-3 grid gap-3 sm:grid-cols-2">
+                <div>
+                    <a class="btn-secondary w-full sm:w-auto" href="{{ route('kling.installer', 'windows') }}" download>
+                        <svg aria-hidden="true" viewBox="0 0 20 20" class="size-4" fill="currentColor"><path d="M1 3.4 8.7 2.3v7H1zm8.9-1.3L19 1v8.3H9.9zM1 10.5h7.7v7L1 16.4zm8.9 0H19V19l-9.1-1.3z"/></svg>
+                        Descargar para Windows
+                    </a>
+                    <p class="mt-2 text-xs leading-5">Abre el archivo .exe y pulsa <strong>Instalar</strong>.</p>
+                </div>
+                <div>
+                    <a class="btn-secondary w-full sm:w-auto" href="{{ route('kling.installer', 'mac') }}" download>
+                        <svg aria-hidden="true" viewBox="0 0 20 20" class="size-4" fill="currentColor"><path d="M13.7.8c0 2.2-1.6 4.1-3.7 4.2C9.8 3 11.7 1 13.7.8ZM17 7a4.2 4.2 0 0 0-1.9 3.5c0 1.9 1 3.1 2.5 3.7-.7 2.1-2.4 5-4.1 5-1.2 0-1.8-.8-3.4-.8-1.5 0-2.3.8-3.4.8-2.1 0-5-4.9-5-8.5 0-3.2 2.1-5.5 4.9-5.5 1.4 0 2.6 1 3.5 1 1 0 2.3-1.1 4-1.1A4.3 4.3 0 0 1 17 7Z"/></svg>
+                        Descargar para macOS
+                    </a>
+                    <p class="mt-2 text-xs leading-5">Descomprime el .zip, mueve Haro Kling a Aplicaciones y abre la app para instalar.</p>
+                </div>
+            </div>
+            <p>Vuelve aquí, selecciona las tomas y permite abrir Haro Kling. Podrás iniciar sesión y confirmar el uso de créditos en ese equipo.</p>
+            <details class="mt-2 text-xs">
+                <summary class="cursor-pointer py-2 font-semibold">Instalación manual para Linux</summary>
+                <p>Con Node.js 20 o posterior y npm, <a class="font-semibold text-red-700 underline" href="{{ route('kling.download') }}" download>descarga el conector</a> y ejecuta <code class="select-all break-words">node haro-kling.cjs instalar</code> en la carpeta de descarga.</p>
+            </details>
         </details>
     @endif
     <dialog class="promo-dialog" aria-labelledby="shots-title" aria-describedby="shots-help">

@@ -2,14 +2,9 @@
 
 use App\Services\KlingCli;
 use App\Services\KlingWorker;
-use App\Services\VideoAutoService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Schedule;
-
-Schedule::call(fn (VideoAutoService $videos) => $videos->syncPending())
-    ->name('autos:videos-kling')->everyMinute()->withoutOverlapping(15);
 
 Artisan::command('autos:kling {--check} {--watch}', function (KlingCli $cli, KlingWorker $worker): int {
     if (! $cli->enabled() || ($this->option('check') && ! extension_loaded('gd'))) {

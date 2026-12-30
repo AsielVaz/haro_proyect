@@ -135,8 +135,13 @@ class VideoAutoControllerTest extends TestCase
     public function test_desktop_can_cancel_before_charging_and_panel_users_can_download_the_connector(): void
     {
         $this->get(route('kling.download'))->assertRedirectToRoute('login');
+        $this->get(route('kling.installer', 'windows'))->assertRedirectToRoute('login');
+        $this->get(route('kling.installer', 'mac'))->assertRedirectToRoute('login');
         [$key, $ticket] = $this->desktopOrder();
         $this->get(route('kling.download'))->assertDownload('haro-kling.cjs');
+        $this->get(route('kling.installer', 'windows'))->assertDownload('HaroKling-Setup.exe');
+        $this->get(route('kling.installer', 'mac'))->assertDownload('HaroKling-macOS.zip');
+        $this->get('/kling/instalador/otro')->assertNotFound();
         $endpoint = 'https://localhost/api/kling/equipo';
         $session = $this->withToken($ticket)->postJson($endpoint, $key + ['action' => 'claim'])->json('session');
         $this->withToken($session)->postJson($endpoint, $key + ['action' => 'cancel'])->assertJsonPath('ok', true);
